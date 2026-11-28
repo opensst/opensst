@@ -60,8 +60,7 @@ if [[ ! -f $dist/$pkg ]]; then
   exit 2
 fi
 
-# Probe the raw source asset when it is staged alongside the packages (the
-# release pipeline stages it); local test runs may only have the packages.
+# Probe the raw source asset when it is staged alongside the packages (the# release pipeline stages it); local test runs may only have the packages.
 if [[ -f $dist/sst ]]; then
   reported=$(bash "$dist/sst" --version 2>/dev/null) || reported=''
   if [[ $reported != "sst $version" ]]; then
@@ -88,6 +87,40 @@ fi
 mkdir -p "$site"
 site=$(cd -- "$site" && pwd)
 
+# sgn_run: run gpg with the signing key in an isolated, throwaway
+# GNUPGHOME. Every signing operation goes through this wrapper so the
+# user's keyring is never touched and no key material persists.
+sgn_run() {
+  local home
+  home=$(mktemp -d)
+  chmod 700 "$home"
+  gpg --batch --homedir "$home" --import "$SST_SIGNING_KEY" >/dev/null 2>&1
+  gpg --batch --pinentry-mode loopback --passphrase '' \
+    --homedir "$home" "$@"
+  local status=$?
+  rm -rf "$home"
+  return "$status"
+}
+
+# sgn_export_public: write the public half of the signing key, armored,
+# to the given file (atomic rename into place).
+sgn_export_public() {
+  local out=$1 home fpr
+  home=$(mktemp -d)
+  chmod 700 "$home"
+  gpg --batch --homedir "$home" --import "$SST_SIGNING_KEY" >/dev/null 2>&1
+  fpr=$(gpg --batch --homedir "$home" --list-keys --with-colons 2>/dev/null \
+    | awk -F: '$1 == "fpr" { print $10; exit }')
+  if [[ -z $fpr ]]; then
+    rm -rf "$home"
+    printf 'site-build: signing key contains no primary key\n' >&2
+    exit 2
+  fi
+  gpg --batch --homedir "$home" --armor --export "$fpr" >"$out.tmp"
+  rm -rf "$home"
+  mv "$out.tmp" "$out"
+}
+
 case $family in
   deb)
     if ! command -v dpkg-scanpackages >/dev/null 2>&1 \
@@ -111,6 +144,10 @@ case $family in
         -o APT::FTPArchive::Release::Label=opensst \
         -o APT::FTPArchive::Release::Suite=stable \
         release . >Release
+      if [[ -n ${SST_SIGNING_KEY:-} ]]; then
+        sgn_run --detach-sign --armor --output Release.gpg Release
+        sgn_run --clearsign --output InRelease Release
+      fi
     )
     ;;
   rpm)
@@ -159,3 +196,10 @@ esac
 # GitHub Pages would otherwise run Jekyll over the tree; .nojekyll opts out.
 printf '' >"$site/.nojekyll"
 sed "s/{{VERSION}}/$version/g" "$root/packaging/site-index.html" >"$site/index.html"
+# Signing on: publish the public key at the site root. Signing off: remove
+# any stale key so the site never advertises a key its artifacts lack.
+if [[ -n ${SST_SIGNING_KEY:-} ]]; then
+  sgn_export_public "$site/opensst.asc"
+else
+  rm -f "$site/opensst.asc"
+fi

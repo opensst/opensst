@@ -1692,6 +1692,41 @@ test_site_build_deb() {
   assert_eq "$listing2" "$listing" "site deb re-run leaves the same file set"
   assert_eq "$(cat "$site/deb/Packages")" "$packages" \
     "site deb re-run regenerates the same Packages"
+
+  # Signed mode: InRelease + Release.gpg exist and verify against the
+  # public key published at the site root.
+  if command -v gpg >/dev/null 2>&1; then
+    local keyf verify_home
+    make_ephemeral_key "$TMP/deb-key-home" >/dev/null
+    export_ephemeral_public "$TMP/deb-key-home" "$TMP/deb-key.asc"
+    keyf="$TMP/deb-key.asc"
+    SST_SIGNING_KEY="$keyf" run_capture "$sb" deb "$version" "$dist" "$site"
+    assert_eq "$STATUS" 0 "site-build deb succeeds with signing"
+    assert_file "$site/deb/InRelease" "signed deb has InRelease"
+    assert_file "$site/deb/Release.gpg" "signed deb has Release.gpg"
+    assert_file "$site/opensst.asc" "signed build publishes the site root key"
+    verify_home="$TMP/deb-verify-home"
+    rm -rf "$verify_home"
+    mkdir -p "$verify_home"
+    chmod 700 "$verify_home"
+    gpg --batch --homedir "$verify_home" --import "$site/opensst.asc" \
+      >"$TMP/stdout" 2>"$TMP/stderr" || STATUS=$?
+    assert_eq "$STATUS" 0 "site root key imports"
+    gpg --batch --homedir "$verify_home" --verify "$site/deb/InRelease" \
+      >"$TMP/stdout" 2>"$TMP/stderr" || STATUS=$?
+    assert_eq "$STATUS" 0 "InRelease verifies against the site key"
+    gpg --batch --homedir "$verify_home" --verify \
+      "$site/deb/Release.gpg" "$site/deb/Release" \
+      >"$TMP/stdout" 2>"$TMP/stderr" || STATUS=$?
+    assert_eq "$STATUS" 0 "Release.gpg verifies against the site key"
+
+    # Unsigned rerun removes the signatures and the site root key.
+    run_capture "$sb" deb "$version" "$dist" "$site"
+    assert_eq "$STATUS" 0 "unsigned deb rerun succeeds"
+    assert_absent "$site/deb/InRelease" "unsigned rerun removes InRelease"
+    assert_absent "$site/deb/Release.gpg" "unsigned rerun removes Release.gpg"
+    assert_absent "$site/opensst.asc" "unsigned rerun removes the site root key"
+  fi
 }
 
 test_site_build_rpm() {
