@@ -1817,6 +1817,49 @@ test_site_build_rpm() {
   fi
   zst_count=$(find "$site/rpm/repodata" -name '*.zst' | wc -l)
   assert_eq "$zst_count" 0 "rpm repodata uses gzip, not zstd"
+
+  # Signed mode: the rpm is signed embedded (rpmsign) before it reaches
+  # site-build; a signing-key run then verifies the embedded signature
+  # fail-closed and builds repodata from the signed package.
+  if command -v gpg >/dev/null 2>&1 && command -v rpmsign >/dev/null 2>&1; then
+    local keyf key_home fpr rpm_site_signed
+    key_home="$TMP/rpm-key-home"
+    make_ephemeral_key "$key_home" >/dev/null
+    fpr=$(gpg --batch --homedir "$key_home" --list-keys --with-colons 2>/dev/null \
+      | awk -F: '$1 == "fpr" { print $10; exit }')
+    gpg --batch --pinentry-mode loopback --passphrase '' \
+      --homedir "$key_home" --export-secret-keys --armor \
+      >"$TMP/rpm-key.priv.asc" 2>/dev/null
+    keyf="$TMP/rpm-key.priv.asc"
+
+    # Sign a fresh copy of the rpm with the ephemeral key.
+    rm -rf "$TMP/rpm-signed-dist"
+    mkdir -p "$TMP/rpm-signed-dist"
+    cp "$dist/$pkg" "$TMP/rpm-signed-dist/$pkg"
+    rpmsign --define "_gpg_name $fpr" --define "_gpg_path $key_home" \
+      --define '_gpg_digest_algo sha256' \
+      --define "__gpg_sign_cmd_extra_args --batch --pinentry-mode loopback --passphrase ''" \
+      --addsign "$TMP/rpm-signed-dist/$pkg" >"$TMP/stdout" 2>"$TMP/stderr" || STATUS=$?
+    assert_eq "$STATUS" 0 "ephemeral key signs the rpm"
+
+    rpm_site_signed="$TMP/site-rpm-signed"
+    rm -rf "$rpm_site_signed"
+    mkdir -p "$rpm_site_signed"
+    SST_SIGNING_KEY="$keyf" run_capture "$sb" rpm "$version" \
+      "$TMP/rpm-signed-dist" "$rpm_site_signed"
+    assert_eq "$STATUS" 0 "site-build rpm succeeds with a signed rpm"
+    assert_file "$rpm_site_signed/rpm/repodata/repomd.xml" \
+      "signed rpm still builds repodata"
+    assert_file "$rpm_site_signed/opensst.asc" \
+      "signed rpm build publishes the site root key"
+
+    # Fail-closed: an unsigned rpm with a signing key never builds
+    # repodata.
+    SST_SIGNING_KEY="$keyf" run_capture "$sb" rpm "$version" "$dist" "$site"
+    assert_eq "$STATUS" 2 "unsigned rpm fails closed with a signing key"
+    assert_contains "$ERROR" "not signed" "unsigned rpm failure names the cause"
+    assert_absent "$site/rpm/repodata" "failed verification writes no repodata"
+  fi
 }
 
 test_site_index() {

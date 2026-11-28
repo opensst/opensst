@@ -162,6 +162,21 @@ case $family in
     # three zstd-compressed. The family subdirectory is rebuilt from
     # scratch, like every family.
     rm -rf "$site/rpm"
+    if [[ -n ${SST_SIGNING_KEY:-} ]]; then
+      # The release pipeline signs the rpm embedded (rpmsign) before it
+      # reaches the site; fail closed if this one is unsigned — the
+      # documented configuration is gpgcheck=1, and publishing an
+      # unsigned rpm would break every verifying consumer.
+      if ! command -v rpm >/dev/null 2>&1; then
+        printf 'site-build: rpm not found; install rpm to verify signatures\n' >&2
+        exit 127
+      fi
+      checksig=$(rpm --checksig "$dist/$pkg" 2>/dev/null) || checksig=''
+      if [[ $checksig != *pgp* && $checksig != *PGP* ]]; then
+        printf 'site-build: rpm is not signed but SST_SIGNING_KEY is set\n' >&2
+        exit 2
+      fi
+    fi
     mkdir -p "$site/rpm"
     cp "$dist/$pkg" "$site/rpm/.pkg.tmp"
     mv "$site/rpm/.pkg.tmp" "$site/rpm/$pkg"
