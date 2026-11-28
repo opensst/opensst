@@ -40,6 +40,7 @@ jobs:
       - name: Consume the apt repository via apt-get
         run: |
           set -o pipefail
+          sudo apt-get install -y dpkg-dev apt-utils
           packaging/site-build.sh deb "$VERSION" dist site
           echo "deb [trusted=yes] file://$PWD/site/deb ./" \
             | sudo tee /etc/apt/sources.list.d/opensst-test.list >/dev/null
@@ -135,17 +136,28 @@ jobs:
       - name: Consume the pacman repository via pacman -Sy
         run: |
           set -o pipefail
+          # The pacman -U smoke above installed opensst into the system
+          # database; this step consumes the repository through a fresh
+          # --dbpath that cannot see that install, so the leftover files
+          # on disk would conflict. Remove the earlier install first.
+          pacman -R --noconfirm opensst
           repo_root="$PWD/site/arch"
           mkdir -p /tmp/sst-repo-db /tmp/sst-repo-cache
           printf '[options]\nHoldPkg = pacman glibc\n\n[opensst]\nServer = file://%s\nSigLevel = Never\n' \
             "$repo_root" >/tmp/opensst-pacman.conf
+          status=0
           pacman -Sy --config /tmp/opensst-pacman.conf \
-            --dbpath /tmp/sst-repo-db --cachedir /tmp/sst-repo-cache 2>/tmp/opensst-err.log
+            --dbpath /tmp/sst-repo-db --cachedir /tmp/sst-repo-cache 2>/tmp/opensst-err.log || status=$?
           pacman -S --noconfirm \
             --assume-installed bash --assume-installed openssh --assume-installed curl \
             --config /tmp/opensst-pacman.conf \
             --dbpath /tmp/sst-repo-db --cachedir /tmp/sst-repo-cache \
-            opensst 2>>/tmp/opensst-err.log
+            opensst 2>>/tmp/opensst-err.log || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::error::pacman failed (see stderr log below)" >&2
+            cat /tmp/opensst-err.log >&2
+            exit 1
+          fi
           sst --version | grep -Fx "sst $VERSION"
           if grep -Ev '^(::|[[:space:]]*$)' /tmp/opensst-err.log | grep -q .; then
             echo '::error::pacman emitted unexpected stderr (no-warning guarantee violated)' >&2

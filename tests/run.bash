@@ -1861,6 +1861,17 @@ test_site_build_invocations() {
     "release publishes the gh-pages site"
   assert_file_contains "$rel" "rev-list --count HEAD" \
     "release asserts the orphan commit count before pushing"
+
+  local tool_lines
+  tool_lines=$(grep -c 'apt-get install -y dpkg-dev apt-utils' "$ci")
+  assert_eq "$tool_lines" 2 \
+    "CI installs the apt index tools in the test and deb jobs"
+  assert_file_contains "$ci" "pacman -R --noconfirm opensst" \
+    "CI removes the earlier install before consuming the pacman repo"
+  local err_cat_lines
+  err_cat_lines=$(grep -c 'cat /tmp/opensst-err.log' "$ci")
+  assert_eq "$err_cat_lines" 2 \
+    "CI prints the pacman stderr log on either failure path"
 }
 
 test_documentation() {
