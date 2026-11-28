@@ -6,6 +6,10 @@ SST="$ROOT/bin/sst"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
+# Shared test helpers (signing key generation for repository tests).
+# shellcheck source=tests/lib/signing.bash
+source "$ROOT/tests/lib/signing.bash"
+
 tests=0
 failures=0
 STATUS=0
@@ -1874,6 +1878,42 @@ test_site_build_invocations() {
     "CI prints the pacman stderr log on either failure path"
 }
 
+test_signing_helper() {
+  if ! command -v gpg >/dev/null 2>&1; then
+    printf '# skip signing helper test: gpg is unavailable\n'
+    return
+  fi
+  local fpr exported
+  rm -rf "$TMP/eph"
+  fpr=$(make_ephemeral_key "$TMP/eph")
+  STATUS=$?
+  assert_eq "$STATUS" 0 "ephemeral key generation succeeds"
+  assert_eq "${#fpr}" 40 "ephemeral fingerprint is 40 hex chars"
+  if [[ $fpr =~ ^[0-9A-Fa-f]{40}$ ]]; then
+    pass "ephemeral fingerprint is hex"
+  else
+    fail "ephemeral fingerprint is hex (got: $fpr)"
+  fi
+
+  export_ephemeral_public "$TMP/eph" "$TMP/eph-public.asc"
+  STATUS=$?
+  assert_eq "$STATUS" 0 "ephemeral public export succeeds"
+  assert_file "$TMP/eph-public.asc" "ephemeral public key file exists"
+  assert_file_contains "$TMP/eph-public.asc" 'BEGIN PGP PUBLIC KEY BLOCK' \
+    "ephemeral public key is armored"
+
+  # The exported key must import into a fresh GNUPGHOME.
+  rm -rf "$TMP/eph-import"
+  mkdir -p "$TMP/eph-import"
+  chmod 700 "$TMP/eph-import"
+  gpg --batch --homedir "$TMP/eph-import" --import "$TMP/eph-public.asc" \
+    >"$TMP/stdout" 2>"$TMP/stderr"
+  assert_eq "$STATUS" 0 "exported public key imports into a fresh keyring"
+  gpg --batch --homedir "$TMP/eph-import" --list-keys "$fpr" \
+    >"$TMP/stdout" 2>"$TMP/stderr" || STATUS=$?
+  assert_eq "$STATUS" 0 "imported key resolves by fingerprint"
+}
+
 test_documentation() {
   local readme="$ROOT/README.md" agents="$ROOT/AGENTS.md" license="$ROOT/LICENSE"
   local needle
@@ -1927,6 +1967,7 @@ test_documentation() {
 }
 
 run_test test_documentation
+run_test test_signing_helper
 run_test test_site_build_invocations
 run_test test_harness_filter
 
