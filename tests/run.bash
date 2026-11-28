@@ -1900,12 +1900,24 @@ test_site_index() {
       "site index names the version"
     assert_not_contains "$(cat "$site/index.html")" '{{VERSION}}' \
       "site index substitutes the template version"
-    assert_file_contains "$site/index.html" "SigLevel = Never" \
-      "site index documents pacman SigLevel"
-    assert_file_contains "$site/index.html" "trusted=yes" \
-      "site index documents apt trusted"
-    assert_file_contains "$site/index.html" "gpgcheck=0" \
+    assert_file_contains "$site/index.html" \
+      "signed-by=/etc/apt/keyrings/opensst.asc" \
+      "site index documents apt signed-by"
+    assert_file_contains "$site/index.html" "gpgcheck=1" \
       "site index documents dnf gpgcheck"
+    assert_file_contains "$site/index.html" \
+      "gpgkey=https://opensst.github.io/opensst/opensst.asc" \
+      "site index documents the dnf gpgkey"
+    assert_file_contains "$site/index.html" "SigLevel = Required" \
+      "site index documents pacman SigLevel"
+    assert_file_contains "$site/index.html" "pacman-key --lsign-key" \
+      "site index documents pacman key lsign"
+    assert_not_contains "$(cat "$site/index.html")" "SigLevel = Never" \
+      "site index drops the pacman SigLevel Never opt-out"
+    assert_not_contains "$(cat "$site/index.html")" "trusted=yes" \
+      "site index drops the apt trusted opt-out"
+    assert_not_contains "$(cat "$site/index.html")" "gpgcheck=0" \
+      "site index drops the dnf gpgcheck opt-out"
     assert_file_contains "$site/index.html" "https://opensst.github.io/opensst" \
       "site index documents the site URL"
   else
