@@ -189,6 +189,14 @@ case $family in
     mv "$build/opensst.db.tar.gz" "$build/opensst.db"
     cp "$build/opensst.db" "$site/arch/.db.tmp"
     mv "$site/arch/.db.tmp" "$site/arch/opensst.db"
+    if [[ -n ${SST_SIGNING_KEY:-} ]]; then
+      # Detached signatures beside the artifacts; package bytes are never
+      # modified (they are byte-identical to the release assets).
+      sgn_run --detach-sign --armor --output "$site/arch/.pkg.sig.tmp" "$dist/$pkg"
+      mv "$site/arch/.pkg.sig.tmp" "$site/arch/$pkg.sig"
+      sgn_run --detach-sign --armor --output "$site/arch/.db.sig.tmp" "$site/arch/opensst.db"
+      mv "$site/arch/.db.sig.tmp" "$site/arch/opensst.db.sig"
+    fi
     ;;
 esac
 

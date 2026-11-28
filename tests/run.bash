@@ -1533,14 +1533,16 @@ test_site_build_validation() {
   if command -v gpg >/dev/null 2>&1; then
     local keyf key_site
     make_ephemeral_key "$TMP/signing-key-home" >/dev/null
-    export_ephemeral_public "$TMP/signing-key-home" "$TMP/signing-key.asc"
-    # The public key alone is a regular file: validation accepts the file
-    # (it is only imported at signing time, which these tests reach in
-    # the family tasks). A private-key file works identically here.
+    gpg --batch --pinentry-mode loopback --passphrase '' \
+      --homedir "$TMP/signing-key-home" --export-secret-keys --armor \
+      >"$TMP/signing-key.priv.asc" 2>/dev/null
+    # A full private key file passes validation (it is only imported at
+    # signing time) and the run proceeds to the family tool gate.
+    keyf="$TMP/signing-key.priv.asc"
     key_site="$TMP/site-keyroot"
     rm -rf "$key_site"
     mkdir -p "$key_site"
-    SST_SIGNING_KEY="$TMP/signing-key.asc" run_capture "$sb" arch "$version" "$dist" "$key_site"
+    SST_SIGNING_KEY="$keyf" run_capture "$sb" arch "$version" "$dist" "$key_site"
     if [[ $STATUS -eq 0 ]]; then
       pass "signing key validation accepts a key file"
     else
@@ -1643,6 +1645,54 @@ test_site_build_arch() {
     "re-run leaves the deb directory untouched"
   assert_file_contains "$site/rpm/keep" 'sentinel-rpm' \
     "re-run leaves the rpm directory untouched"
+
+  # Signed mode (gpg is checked here rather than in the skip-gate so the
+  # unsigned semantics above stay testable on hosts without gpg).
+  if command -v gpg >/dev/null 2>&1; then
+    local keyf verify_home pkg_sha_before
+    make_ephemeral_key "$TMP/arch-key-home" >/dev/null
+    export_ephemeral_public "$TMP/arch-key-home" "$TMP/arch-key.asc"
+    gpg --batch --pinentry-mode loopback --passphrase '' \
+      --homedir "$TMP/arch-key-home" --export-secret-keys --armor \
+      >"$TMP/arch-key.priv.asc" 2>/dev/null
+    keyf="$TMP/arch-key.priv.asc"
+    pkg_sha_before=$(sha256sum "$site/arch/$pkg" | cut -d' ' -f1)
+
+    SST_SIGNING_KEY="$keyf" run_capture "$sb" arch "$version" "$dist" "$site"
+    assert_eq "$STATUS" 0 "site-build arch succeeds with signing"
+    assert_file "$site/arch/$pkg.sig" "signed arch has the package signature"
+    assert_file "$site/arch/opensst.db.sig" "signed arch has the db signature"
+    assert_file "$site/opensst.asc" "signed build publishes the site root key"
+    assert_eq "$(sha256sum "$site/arch/$pkg" | cut -d' ' -f1)" "$pkg_sha_before" \
+      "signing does not modify the package bytes"
+    entries=$(ls -A "$site/arch" | wc -l | tr -d ' ')
+    assert_eq "$entries" 4 "signed arch directory holds exactly four entries"
+
+    verify_home="$TMP/arch-verify-home"
+    rm -rf "$verify_home"
+    mkdir -p "$verify_home"
+    chmod 700 "$verify_home"
+    gpg --batch --homedir "$verify_home" --import "$site/opensst.asc" \
+      >"$TMP/stdout" 2>"$TMP/stderr" || STATUS=$?
+    assert_eq "$STATUS" 0 "site root key imports"
+    gpg --batch --homedir "$verify_home" --verify \
+      "$site/arch/$pkg.sig" "$site/arch/$pkg" \
+      >"$TMP/stdout" 2>"$TMP/stderr" || STATUS=$?
+    assert_eq "$STATUS" 0 "package signature verifies against the site key"
+    gpg --batch --homedir "$verify_home" --verify \
+      "$site/arch/opensst.db.sig" "$site/arch/opensst.db" \
+      >"$TMP/stdout" 2>"$TMP/stderr" || STATUS=$?
+    assert_eq "$STATUS" 0 "db signature verifies against the site key"
+
+    # Unsigned rerun: signatures and site root key are removed.
+    run_capture "$sb" arch "$version" "$dist" "$site"
+    assert_eq "$STATUS" 0 "unsigned arch rerun succeeds"
+    assert_absent "$site/arch/$pkg.sig" "unsigned rerun removes the package signature"
+    assert_absent "$site/arch/opensst.db.sig" "unsigned rerun removes the db signature"
+    assert_absent "$site/opensst.asc" "unsigned rerun removes the site root key"
+    entries=$(ls -A "$site/arch" | wc -l | tr -d ' ')
+    assert_eq "$entries" 2 "unsigned rerun leaves exactly two entries"
+  fi
 }
 
 test_site_build_deb() {
