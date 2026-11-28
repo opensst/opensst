@@ -70,6 +70,21 @@ if [[ -f $dist/sst ]]; then
   fi
 fi
 
+# Optional signing: SST_SIGNING_KEY points at an armored private key. It
+# is validated before any filesystem write so a bad key mid-release never
+# leaves a half-built site. Unset means unsigned dev mode.
+if [[ -n ${SST_SIGNING_KEY:-} ]]; then
+  SST_SIGNING_KEY=$(cd -- "$(dirname -- "$SST_SIGNING_KEY")" 2>/dev/null && pwd)/"$(basename -- "$SST_SIGNING_KEY")" || true
+  if [[ ! -f $SST_SIGNING_KEY ]]; then
+    printf 'site-build: signing key %s is not a regular file (SST_SIGNING_KEY)\n' "${SST_SIGNING_KEY:-}" >&2
+    exit 2
+  fi
+  if ! command -v gpg >/dev/null 2>&1; then
+    printf 'site-build: gpg not found; install gnupg to sign\n' >&2
+    exit 127
+  fi
+fi
+
 mkdir -p "$site"
 site=$(cd -- "$site" && pwd)
 

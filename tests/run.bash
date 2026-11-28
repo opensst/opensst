@@ -1517,7 +1517,36 @@ test_site_build_validation() {
   assert_eq "$STATUS" 2 "site-build rejects too many arguments"
   assert_ne "$ERROR" "" "too many arguments reports on stderr"
 
+  # SST_SIGNING_KEY validation happens before any filesystem writes: a
+  # missing key file or a directory must fail closed without building a
+  # family subdirectory.
+  SST_SIGNING_KEY=/nonexistent/key.asc run_capture "$sb" arch "$version" "$dist" "$site"
+  assert_eq "$STATUS" 2 "site-build rejects a missing signing key file"
+  assert_contains "$ERROR" "signing key" "missing key reports on stderr"
+
+  SST_SIGNING_KEY="$dist" run_capture "$sb" arch "$version" "$dist" "$site"
+  assert_eq "$STATUS" 2 "site-build rejects a signing key that is a directory"
+  assert_contains "$ERROR" "signing key" "directory key reports on stderr"
+
   assert_absent "$site/arch" "failed validation writes no site subdirectory"
+
+  if command -v gpg >/dev/null 2>&1; then
+    local keyf key_site
+    make_ephemeral_key "$TMP/signing-key-home" >/dev/null
+    export_ephemeral_public "$TMP/signing-key-home" "$TMP/signing-key.asc"
+    # The public key alone is a regular file: validation accepts the file
+    # (it is only imported at signing time, which these tests reach in
+    # the family tasks). A private-key file works identically here.
+    key_site="$TMP/site-keyroot"
+    rm -rf "$key_site"
+    mkdir -p "$key_site"
+    SST_SIGNING_KEY="$TMP/signing-key.asc" run_capture "$sb" arch "$version" "$dist" "$key_site"
+    if [[ $STATUS -eq 0 ]]; then
+      pass "signing key validation accepts a key file"
+    else
+      assert_eq "$STATUS" 127 "valid key stops only at a family tool gate"
+    fi
+  fi
 
   # A valid invocation reaches the family generator. The skeleton's stub
   # exits 127 naming repo-add; later tasks run the real generator there
