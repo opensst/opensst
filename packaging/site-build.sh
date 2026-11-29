@@ -197,6 +197,15 @@ case $family in
         printf 'site-build: rpm not found; install rpm to verify signatures\n' >&2
         exit 127
       fi
+      # First, a signature must actually be present: rpm --checksig exits
+      # 0 for a digest-only (unsigned) package, so presence is probed via
+      # the signature header tags before any key verification.
+      sig_probe=$(rpm -qp --qf '%{RSAHEADER:pgpsig} %{SIGPGP:pgpsig}' \
+        "$dist/$pkg" 2>/dev/null || true)
+      if [[ $sig_probe != *'Key ID'* ]]; then
+        printf 'site-build: rpm is not signed but SST_SIGNING_KEY is set\n' >&2
+        exit 2
+      fi
       sgn_vhome=$(mktemp -d)
       sgn_vdb=$(mktemp -d)
       chmod 700 "$sgn_vhome"
@@ -214,7 +223,7 @@ case $family in
       fi
       if ! rpm --dbpath "$sgn_vdb" --checksig "$dist/$pkg" >/dev/null 2>&1; then
         rm -rf "$sgn_vhome" "$sgn_vdb"
-        printf 'site-build: rpm is not signed by SST_SIGNING_KEY (unsigned or wrong key)\n' >&2
+        printf 'site-build: rpm signature does not verify against SST_SIGNING_KEY (wrong key)\n' >&2
         exit 2
       fi
       rm -rf "$sgn_vhome" "$sgn_vdb"
