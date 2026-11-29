@@ -17,9 +17,12 @@ it does not depend on Omarchy, Ghostty, Python, Mosh, autossh, or systemd.
 - Automatic reconnect after a dropped interactive session.
 - Explicit `sst update`, which detects the installation method and upgrades
   through the matching package manager.
-- A self-contained `install.sh` that installs the matching DEB, RPM, or pacman
-  release package and falls back to the raw executable; `sst` itself is a
-  single Bash script with no runtime configuration file.
+- Signed apt/dnf/pacman repositories that install and upgrade `opensst`
+  through your system package manager.
+- A self-contained `install.sh` fallback that installs the matching DEB,
+  RPM, or pacman release package and falls back to the raw executable;
+  `sst` itself is a single Bash script with no runtime configuration
+  file.
 - Exact session targeting and explicit rejection of unsafe SSH arguments.
 - A test suite that uses a fake SSH executable and never contacts a real host.
 
@@ -41,6 +44,81 @@ Remote requirements:
 tmux is required on the remote host, not on the machine running `sst`.
 
 ## Installation
+
+The recommended installation on Debian, Ubuntu, Fedora, RHEL, and Arch
+Linux is the signed package repository for your system package manager:
+one-time setup, then `opensst` installs and upgrades like any other
+package. Every release publishes the repository at
+<https://opensst.github.io/opensst> (served from this repository's
+`gh-pages` branch); the site always serves the latest release, and its
+package files are byte-identical to that release's GitHub assets. On
+other systems — or if you prefer not to add a repository — use the
+[self-contained `install.sh`](#fallback-installsh-any-other-linux).
+
+The repositories and packages are signed with the project's release key:
+the public half is published at the site root, the private half exists only
+in this repository's GitHub Actions secret and never leaves it, and the
+key's full fingerprint is recorded in the project documentation and on the
+release page.
+
+**apt** (Debian, Ubuntu) — install the key, add the repository to
+`/etc/apt/sources.list.d/opensst.list`, then install:
+
+```sh
+curl -fsSL https://opensst.github.io/opensst/opensst.asc | sudo tee /etc/apt/keyrings/opensst.asc >/dev/null
+echo "deb [signed-by=/etc/apt/keyrings/opensst.asc] https://opensst.github.io/opensst/deb ./" | sudo tee /etc/apt/sources.list.d/opensst.list
+sudo apt update && sudo apt install opensst
+```
+
+**dnf** (Fedora, RHEL) — create `/etc/yum.repos.d/opensst.repo`; dnf
+imports the key automatically from `gpgkey`, then install:
+
+```ini
+[opensst]
+baseurl=https://opensst.github.io/opensst/rpm
+gpgcheck=1
+gpgkey=https://opensst.github.io/opensst/opensst.asc
+```
+
+```sh
+sudo dnf install opensst
+```
+
+**pacman** (Arch) — import and locally sign the key, append the
+repository to `/etc/pacman.conf`, then install:
+
+```sh
+sudo pacman-key --init
+curl -fsSL https://opensst.github.io/opensst/opensst.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key <fingerprint>
+printf '\n[opensst]\nServer = https://opensst.github.io/opensst/arch\nSigLevel = Required\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu opensst
+```
+
+Upgrades then arrive with your normal system updates
+(`sudo apt update && sudo apt upgrade`, `sudo dnf upgrade`, or
+`sudo pacman -Syu`). On Arch, installing from the repository also stops
+`opensst` from being a foreign package, so AUR helpers no longer report
+it as "not in AUR" during system updates.
+
+Every repository above verifies signatures: apt checks the signed
+`InRelease`, dnf checks the signed repository metadata and the embedded
+package signature, and pacman checks the repository database and package
+signatures once you have locally signed the key. There are no
+per-repository verification opt-outs. Transport is HTTPS, the trust root is
+this GitHub repository's release key, and downloads from the release pages
+remain guarded by `SHA256SUMS` — checksums are not signatures; both
+channels install the same bytes.
+Support floor: apt ≥ 2.4, dnf4 and dnf5, pacman ≥ 6.
+
+The repository complements `sst update` instead of replacing it: both
+channels install the same bytes from the same release, so use whichever is
+more convenient (`sst update` is a no-op when you are already current, and
+source installs under `/usr/local/bin` are only covered by `sst update`).
+Only the latest release is served; older versions remain downloadable from
+the GitHub release pages (`pacman -U`, `dpkg -i`, `dnf install <url>`).
+
+### Fallback: install.sh (any other Linux)
 
 Install the latest release:
 
@@ -69,6 +147,10 @@ To install a specific stable version:
 curl -fsSL https://github.com/opensst/opensst/releases/latest/download/install.sh | bash -s -- --version 0.3.0
 ```
 
+`install.sh` never modifies your package-manager configuration: to move to
+the repository channel, set it up yourself as shown above, then upgrade
+through your package manager.
+
 Use only one installation method. Do not mix a package install under
 `/usr/bin` with a source fallback under `/usr/local/bin`; check which executable
 your shell resolves with `type -a sst`.
@@ -83,87 +165,8 @@ sudo rm -f /usr/local/bin/sst     # source fallback
 ```
 
 The installer follows the same trust boundary as `sst update`: the Release
-channel is trusted over HTTPS, and `SHA256SUMS` detects corruption but is not a
-signature.
-
-Installing is separate from upgrading: `install.sh` never modifies your
-package-manager configuration, but you can opt in to repository-based upgrades
-afterwards — see [Upgrades via your system package
-manager](#upgrades-via-your-system-package-manager).
-
-## Upgrades via your system package manager
-
-Every release also publishes a static package-repository site at
-<https://opensst.github.io/opensst> (served from this repository's `gh-pages`
-branch). Adding it to your package manager gets you `opensst` upgrades through
-your normal system upgrades. The site always serves the latest release, and
-its package files are byte-identical to that release's GitHub assets.
-
-The repositories and packages are signed with the project's release key:
-the public half is published at the site root, the private half exists only
-in this repository's GitHub Actions secret and never leaves it, and the
-key's full fingerprint is recorded in the project documentation and on the
-release page.
-
-**apt** (Debian, Ubuntu) — install the key, then create
-`/etc/apt/sources.list.d/opensst.list`:
-
-```sh
-curl -fsSL https://opensst.github.io/opensst/opensst.asc | sudo tee /etc/apt/keyrings/opensst.asc >/dev/null
-```
-
-```ini
-deb [signed-by=/etc/apt/keyrings/opensst.asc] https://opensst.github.io/opensst/deb ./
-```
-
-**dnf** (Fedora, RHEL) — create `/etc/yum.repos.d/opensst.repo`; dnf imports
-the key automatically from `gpgkey`:
-
-```ini
-[opensst]
-baseurl=https://opensst.github.io/opensst/rpm
-gpgcheck=1
-gpgkey=https://opensst.github.io/opensst/opensst.asc
-```
-
-**pacman** (Arch) — import and locally sign the key, then append to
-`/etc/pacman.conf`:
-
-```sh
-sudo pacman-key --init
-curl -fsSL https://opensst.github.io/opensst/opensst.asc | sudo pacman-key --add -
-sudo pacman-key --lsign-key <fingerprint>
-```
-
-```ini
-[opensst]
-Server = https://opensst.github.io/opensst/arch
-SigLevel = Required
-```
-
-Then upgrade as usual: `sudo apt update && sudo apt upgrade`,
-`sudo dnf upgrade`, or `sudo pacman -Syu`.
-
-Every repository above verifies signatures: apt checks the signed
-`InRelease`, dnf checks the signed repository metadata and the embedded
-package signature, and pacman checks the repository database and package
-signatures once you have locally signed the key. There are no
-per-repository verification opt-outs. Transport is HTTPS, the trust root is
-this GitHub repository's release key, and downloads from the release pages
-remain guarded by `SHA256SUMS` — checksums are not signatures; both
-channels install the same bytes.
-Support floor: apt ≥ 2.4, dnf4 and dnf5, pacman ≥ 6.
-
-On Arch, installing from the repository also stops `opensst` from being a
-foreign package, so AUR helpers no longer report it as "not in AUR" during
-system updates.
-
-The repository complements `sst update` instead of replacing it: both channels
-install the same bytes from the same release, so use whichever is more
-convenient (`sst update` is a no-op when you are already current, and source
-installs under `/usr/local/bin` are only covered by `sst update`). Only the
-latest release is served; older versions remain downloadable from the GitHub
-release pages (`pacman -U`, `dpkg -i`, `dnf install <url>`).
+channel is trusted over HTTPS, and `SHA256SUMS` detects corruption but is
+not a signature.
 
 ## Usage
 

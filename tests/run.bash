@@ -2321,7 +2321,11 @@ test_documentation() {
     'curl or wget' \
     'missing or unsuitable terminal' \
     'checksums are not signatures' \
-    'Upgrades via your system package manager' \
+    'recommended installation' \
+    'Fallback: install.sh' \
+    'apt install opensst' \
+    'dnf install opensst' \
+    'pacman -Syu opensst' \
     'opensst.github.io/opensst' \
     'baseurl=https://opensst.github.io/opensst/rpm' \
     'signed-by=/etc/apt/keyrings/opensst.asc' \
@@ -2366,6 +2370,10 @@ test_documentation() {
     "AGENTS documents the current package-deb example"
   assert_file_contains "$agents" "EDE873CBCA824BF5EBB947F56B65567AE1D2B46E" \
     "AGENTS records the release key fingerprint"
+  assert_file_contains "$agents" "recommended install and upgrade channel" \
+    "AGENTS positions the repository as the recommended channel"
+  assert_not_contains "$(cat "$agents")" "optional upgrade channel" \
+    "AGENTS drops the optional-channel wording"
 
   for needle in '0000000000000000000000000000000000000000'; do
     assert_not_contains "$(cat "$agents")" "$needle" \

@@ -125,9 +125,11 @@ host. The fake SSH fixture is the only SSH executable tests may reach.
 - tmux is intentionally not a local package dependency; it belongs on the
   remote host.
 - Do not host any package repository outside GitHub. The only hosting
-  surfaces are GitHub Release assets (the installation contract, with
-  `SHA256SUMS`) and the static `gh-pages` branch of this repository (the
-  optional upgrade channel for apt/dnf/pacman). No external hosts, no
+  surfaces are GitHub Release assets (with `SHA256SUMS`) and the static
+  `gh-pages` branch of this repository (the signed apt/dnf/pacman
+  repositories — the recommended install and upgrade channel;
+  `install.sh` and the release assets are the fallback for systems
+  without those package managers). No external hosts, no
   mirrors. The `gh-pages` site is latest-only, published as a single orphan
   commit per release, and its package files are byte-identical to that
   release's assets. All three repositories are signed with the project
