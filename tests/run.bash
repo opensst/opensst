@@ -2201,6 +2201,13 @@ test_documentation() {
     "Makefile default version matches SST_VERSION"
   assert_file_contains "$agents" "make package-deb VERSION=$version" \
     "AGENTS documents the current package-deb example"
+  assert_file_contains "$agents" "EDE873CBCA824BF5EBB947F56B65567AE1D2B46E" \
+    "AGENTS records the release key fingerprint"
+
+  for needle in '0000000000000000000000000000000000000000'; do
+    assert_not_contains "$(cat "$agents")" "$needle" \
+      "AGENTS drops the fingerprint placeholder"
+  done
 }
 
 run_test test_documentation

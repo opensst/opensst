@@ -235,8 +235,7 @@ old key (the revocation certificate is generated at key creation and stored
 offline by the maintainer, never committed), generate a new key, update
 `packaging/opensst.asc` and the fingerprint in this file, set the new
 secret, and release a new version. The full fingerprint:
-`0000000000000000000000000000000000000000` (placeholder — replaced by
-Task 10 when the production key exists).
+`EDE873CBCA824BF5EBB947F56B65567AE1D2B46E`.
 
 ## Version History
 
