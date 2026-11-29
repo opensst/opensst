@@ -1,0 +1,20 @@
+Date: Sun, 29 Nov 2026 09:17:47 +0000
+Label: opensst
+Origin: opensst
+Suite: stable
+MD5Sum:
+ f789ae7122368165b8b0c78bf74e5c98              659 Packages
+ 859cebf709b43f51ab59f72cdc519e3b              460 Packages.gz
+ 781e388f049b5fb75b22a01de83ca2c3               83 Release
+SHA1:
+ cf291bf629e9891a170eb81d51944c277898a423              659 Packages
+ ca14901e489b25e6b773a4ec840e002c20e50d76              460 Packages.gz
+ 79091ef58bd828febe849393602589af13b9e4e5               83 Release
+SHA256:
+ 8eeed818800550f8c57e27b44c9f86586eadd2eacb2d5ab0594d03919dff1723              659 Packages
+ dd8b575d7f27c194052a4048884b9233ed32111b5a9779989cbd8320d0bedf62              460 Packages.gz
+ d5e5815ddb8cff4e9d70cc0c30ab397e0232a62c04bc507e64481ce148ed944d               83 Release
+SHA512:
+ 97bc70f997b1488e131b9bd05adaaf4f996d881997958f19473d25b9f2e032ad25bb3ca2b280610aeac7e852b00e283ffa0c2a6e5d8c0e70144a54442669c9e2              659 Packages
+ 8f4e6ca1c1d1ee5c141441bc8f0432f8107da6b2f772fa684e9d8cfec562e88c6c38869d12fd45dd3ce6a62574d649a6d04a647154462144028219e0efe4af99              460 Packages.gz
+ 45e717370c32c2370c91d4b395d1566bb5b72e5b8cb8af18576308203847578ae9555f5cce406fab8d9d53f70c12f2fe674edf30847ece630c57db937b4a658c               83 Release
