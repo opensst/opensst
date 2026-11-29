@@ -187,26 +187,19 @@ case $family in
     if [[ -n ${SST_SIGNING_KEY:-} ]]; then
       # The release pipeline signs the rpm embedded (rpmsign) before it
       # reaches the site. Verify the embedded signature against the
-      # signing key's public half in an isolated rpm database — real
-      # verification, not output matching (checksig wording differs
-      # across rpm versions). The gate runs before any filesystem write,
-      # so a failed check never destroys the published section; the
-      # documented configuration is gpgcheck=1, and an unsigned or
-      # wrong-key rpm would break every verifying consumer.
+      # signing key's public half in an isolated rpm database. rpm's
+      # --checksig exit code alone cannot distinguish an unsigned package
+      # (digests-only verifies OK), and file queries cannot see the
+      # signature header tags — so the verification result is parsed from
+      # the checksig output: the word "signatures" appears only when a
+      # signature tag exists, and "NOT OK" only when verification fails.
+      # LC_ALL=C pins the output language. The gate runs before any
+      # filesystem write, so a failed check never destroys the published
+      # section; the documented configuration is gpgcheck=1, and an
+      # unsigned or wrong-key rpm would break every verifying consumer.
       if ! command -v rpm >/dev/null 2>&1; then
         printf 'site-build: rpm not found; install rpm to verify signatures\n' >&2
         exit 127
-      fi
-      # First, a signature must actually be present: rpm --checksig exits
-      # 0 for a digest-only (unsigned) package, so presence is probed via
-      # the signature header tags before any key verification. EdDSA
-      # (Ed25519) header signatures live in DSAHEADER, RSA in RSAHEADER —
-      # both are probed.
-      sig_probe=$(rpm -qp --qf '%{DSAHEADER:pgpsig} %{RSAHEADER:pgpsig}' \
-        "$dist/$pkg" 2>/dev/null || true)
-      if [[ $sig_probe != *'Key ID'* ]]; then
-        printf 'site-build: rpm is not signed but SST_SIGNING_KEY is set (probe: %q)\n' "$sig_probe" >&2
-        exit 2
       fi
       sgn_vhome=$(mktemp -d)
       sgn_vdb=$(mktemp -d)
@@ -223,12 +216,16 @@ case $family in
         printf 'site-build: could not import the signing public key into rpm\n' >&2
         exit 2
       fi
-      if ! rpm --dbpath "$sgn_vdb" --checksig "$dist/$pkg" >/dev/null 2>&1; then
-        rm -rf "$sgn_vhome" "$sgn_vdb"
+      checksig_out=$(LC_ALL=C rpm --dbpath "$sgn_vdb" --checksig "$dist/$pkg" 2>&1) || true
+      rm -rf "$sgn_vhome" "$sgn_vdb"
+      if [[ $checksig_out != *signatures* ]]; then
+        printf 'site-build: rpm is not signed but SST_SIGNING_KEY is set (checksig: %q)\n' "$checksig_out" >&2
+        exit 2
+      fi
+      if [[ $checksig_out == *'NOT OK'* ]]; then
         printf 'site-build: rpm signature does not verify against SST_SIGNING_KEY (wrong key)\n' >&2
         exit 2
       fi
-      rm -rf "$sgn_vhome" "$sgn_vdb"
     fi
     # gzip repodata is pinned: zstd-compressed metadata is unreadable by
     # older dnf4 clients (support floor). --general-compress-type governs
