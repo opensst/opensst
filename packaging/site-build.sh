@@ -199,8 +199,10 @@ case $family in
       fi
       # First, a signature must actually be present: rpm --checksig exits
       # 0 for a digest-only (unsigned) package, so presence is probed via
-      # the signature header tags before any key verification.
-      sig_probe=$(rpm -qp --qf '%{RSAHEADER:pgpsig} %{SIGPGP:pgpsig}' \
+      # the signature header tags before any key verification. EdDSA
+      # (Ed25519) header signatures live in DSAHEADER, RSA in RSAHEADER —
+      # both are probed.
+      sig_probe=$(rpm -qp --qf '%{DSAHEADER:pgpsig} %{RSAHEADER:pgpsig}' \
         "$dist/$pkg" 2>/dev/null || true)
       if [[ $sig_probe != *'Key ID'* ]]; then
         printf 'site-build: rpm is not signed but SST_SIGNING_KEY is set\n' >&2

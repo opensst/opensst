@@ -2173,6 +2173,12 @@ test_site_build_invocations() {
   # rpm database, not by substring-matching checksig output.
   assert_file_contains "$sb" "rpm --dbpath" \
     "site-build verifies rpm signatures in an isolated rpm db"
+  # EdDSA (Ed25519) header signatures live in DSAHEADER, RSA in
+  # RSAHEADER — the presence probe must query both.
+  assert_file_contains "$sb" "DSAHEADER:pgpsig" \
+    "site-build probes the EdDSA signature tag"
+  assert_file_contains "$sb" "RSAHEADER:pgpsig" \
+    "site-build probes the RSA signature tag"
 
   assert_file_contains "$rel" "packaging/site-build.sh deb \"\$VERSION\" dist site" \
     "release deb site build passes the family first"
