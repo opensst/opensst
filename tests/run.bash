@@ -2160,18 +2160,36 @@ test_documentation() {
     'checksums are not signatures' \
     'Upgrades via your system package manager' \
     'opensst.github.io/opensst' \
-    'deb [trusted=yes]' \
     'baseurl=https://opensst.github.io/opensst/rpm' \
-    'SigLevel = Never' \
-    'not signed' \
+    'signed-by=/etc/apt/keyrings/opensst.asc' \
+    'gpgkey=https://opensst.github.io/opensst/opensst.asc' \
+    'gpgcheck=1' \
+    'SigLevel = Required' \
+    'pacman-key --lsign-key' \
+    'release key' \
+    'Actions secret' \
+    'fingerprint' \
+    'apt ≥ 2.4' \
     'byte-identical'; do
     assert_file_contains "$readme" "$needle" "README documents '$needle'"
+  done
+
+  for needle in 'not signed' 'trusted=yes' 'gpgcheck=0' 'SigLevel = Never'; do
+    assert_not_contains "$(cat "$readme")" "$needle" \
+      "README drops the unsigned opt-out '$needle'"
   done
 
   for needle in 'Release' 'Version History' 'explicit' 'workflow_dispatch' \
     'make check' '0.3.0' 'install.sh' 'sst update' 'SST_VERSION' 'pacman' \
     'stable aliases' 'site-build.sh' 'gh-pages' 'orphan' 'Pages activation' \
-    'latest-only' 'publish-site'; do
+    'latest-only' 'publish-site' \
+    'RELEASE_SIGNING_KEY' \
+    'opensst.asc' \
+    'ephemeral' \
+    'never expires' \
+    'revocation certificate' \
+    'fails closed' \
+    'signed repositories with a project release key'; do
     assert_file_contains "$agents" "$needle" "AGENTS documents '$needle'"
   done
 

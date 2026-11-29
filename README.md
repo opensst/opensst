@@ -99,38 +99,60 @@ branch). Adding it to your package manager gets you `opensst` upgrades through
 your normal system upgrades. The site always serves the latest release, and
 its package files are byte-identical to that release's GitHub assets.
 
-**apt** (Debian, Ubuntu) — create `/etc/apt/sources.list.d/opensst.list`:
+The repositories and packages are signed with the project's release key:
+the public half is published at the site root, the private half exists only
+in this repository's GitHub Actions secret and never leaves it, and the
+key's full fingerprint is recorded in the project documentation and on the
+release page.
 
-```ini
-deb [trusted=yes] https://opensst.github.io/opensst/deb ./
+**apt** (Debian, Ubuntu) — install the key, then create
+`/etc/apt/sources.list.d/opensst.list`:
+
+```sh
+curl -fsSL https://opensst.github.io/opensst/opensst.asc | sudo tee /etc/apt/keyrings/opensst.asc >/dev/null
 ```
 
-**dnf** (Fedora, RHEL) — create `/etc/yum.repos.d/opensst.repo`:
+```ini
+deb [signed-by=/etc/apt/keyrings/opensst.asc] https://opensst.github.io/opensst/deb ./
+```
+
+**dnf** (Fedora, RHEL) — create `/etc/yum.repos.d/opensst.repo`; dnf imports
+the key automatically from `gpgkey`:
 
 ```ini
 [opensst]
 baseurl=https://opensst.github.io/opensst/rpm
-gpgcheck=0
+gpgcheck=1
+gpgkey=https://opensst.github.io/opensst/opensst.asc
 ```
 
-**pacman** (Arch) — append to `/etc/pacman.conf`:
+**pacman** (Arch) — import and locally sign the key, then append to
+`/etc/pacman.conf`:
+
+```sh
+sudo pacman-key --init
+curl -fsSL https://opensst.github.io/opensst/opensst.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key <fingerprint>
+```
 
 ```ini
 [opensst]
 Server = https://opensst.github.io/opensst/arch
-SigLevel = Never
+SigLevel = Required
 ```
 
 Then upgrade as usual: `sudo apt update && sudo apt upgrade`,
 `sudo dnf upgrade`, or `sudo pacman -Syu`.
 
-These repositories are not signed. The per-repository settings above
-(`[trusted=yes]`, `gpgcheck=0`, `SigLevel = Never`) opt in for this repository
-only. Transport is HTTPS, the trust root is this GitHub repository, and the
-package bytes are byte-identical to the release assets, so you can verify them
-against the `SHA256SUMS` published on the release page — the same trust
-boundary as `install.sh` and `sst update`; checksums are not signatures.
-Support floor: apt ≥ 1.5, dnf4, pacman ≥ 6.
+Every repository above verifies signatures: apt checks the signed
+`InRelease`, dnf checks the signed repository metadata and the embedded
+package signature, and pacman checks the repository database and package
+signatures once you have locally signed the key. There are no
+per-repository verification opt-outs. Transport is HTTPS, the trust root is
+this GitHub repository's release key, and downloads from the release pages
+remain guarded by `SHA256SUMS` — checksums are not signatures; both
+channels install the same bytes.
+Support floor: apt ≥ 2.4, dnf4 and dnf5, pacman ≥ 6.
 
 On Arch, installing from the repository also stops `opensst` from being a
 foreign package, so AUR helpers no longer report it as "not in AUR" during

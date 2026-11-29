@@ -5,7 +5,9 @@ Status: Approved by the maintainer with conditions (no-warning
 guarantee enforced by CI assertions; installation docs kept consistent;
 `sst update` retained — rationale in Decisions). Target release: 0.3.0.
 Supersedes the release-asset-only pacman design drafted earlier the
-same day.
+same day. The unsigned-repository trust model in this document is
+superseded by `2026-11-28-signed-repositories-design.md` (signed
+repositories; the dnf5 zero-warning condition is unreachable unsigned).
 
 ## Intent
 

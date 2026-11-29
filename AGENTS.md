@@ -128,14 +128,17 @@ host. The fake SSH fixture is the only SSH executable tests may reach.
   surfaces are GitHub Release assets (the installation contract, with
   `SHA256SUMS`) and the static `gh-pages` branch of this repository (the
   optional upgrade channel for apt/dnf/pacman). No external hosts, no
-  mirrors, no signing keys. The `gh-pages` site is latest-only, published
-  as a single orphan commit per release, and its package files are
-  byte-identical to that release's assets; it adds an indirection, not a
-  new trust root. The repositories are not signed: users opt in per
-  repository (`[trusted=yes]`, `gpgcheck=0`, `SigLevel = Never`), and the
-  documented trust boundary (HTTPS + the GitHub account as publisher)
-  matches `install.sh`. CI smoke tests assert consumption is
-  warning-free.
+  mirrors. The `gh-pages` site is latest-only, published as a single orphan
+  commit per release, and its package files are byte-identical to that
+  release's assets. All three repositories are signed with the project
+  release key: the public half is committed at `packaging/opensst.asc` and
+  published at the site root as `opensst.asc`; the private half exists only
+  in the `RELEASE_SIGNING_KEY` Actions secret. CI never reads the secret —
+  its smoke tests sign with ephemeral keys and consume with verification
+  enabled (apt `signed-by`, dnf `gpgcheck=1` with `gpgkey`, pacman
+  `SigLevel = Required`), asserting consumption is warning-free. The rpm
+  family build fails closed when `SST_SIGNING_KEY` is set but the rpm is
+  unsigned. The key never expires; rotation is a deliberate manual event.
 - `packaging/site-build.sh` rebuilds one family's site section from
   that release's package artifacts. The pacman database is a regular
   file named `opensst.db` with exactly one entry (repo-add cannot
@@ -158,11 +161,13 @@ repository permissions. It runs `make check`, builds a DEB and installs it on
 Ubuntu, builds an RPM and installs it in a clean Fedora container, builds an
 Arch package in an `archlinux:latest` container as a non-root user and installs
 it with `pacman -U`, verifies `sst --help` and `sst --version`, and uploads
-package artifacts for inspection. Each package job also generates its family's
-repository site section and consumes it for real (apt with a `file://` source
-and `[trusted=yes]`, dnf with `--repofrompath` and `gpgcheck=0`, pacman with a
-temporary config and `SigLevel = Never`), asserting the repositories are
-usable and warning-free.
+package artifacts for inspection. Each package job also generates an
+ephemeral signing key, builds its family's signed repository site section,
+and consumes it for real with verification enabled (apt with a `file://`
+source and `signed-by`, dnf with `--repofrompath`, `gpgcheck=1`, and
+`gpgkey`, pacman with a temporary config, `pacman-key` import, and
+`SigLevel = Required`), asserting the repositories are usable and
+warning-free.
 
 ## Release process
 
@@ -203,7 +208,10 @@ different commit is a hard failure. Never delete or replace a published
 Release to bypass a failure; investigate and release a new patch version.
 The `publish-site` job runs after `release` and force-pushes the `gh-pages`
 branch as one orphan commit per release (latest-only, no history growth) —
-the site never advertises a version whose Release failed to publish. A failed
+the site never advertises a version whose Release failed to publish. It
+downloads the published Release assets with `gh release download` (verifying
+them against `SHA256SUMS` first) instead of build artifacts, so a repair
+re-dispatch rebuilds from the exact published bytes. A failed
 site publish is repaired by re-dispatching the same version: the workflow
 rebuilds and force-pushes; no published Release is touched. Pages activation
 (a one-time manual maintainer step: Settings → Pages → deploy from branch
@@ -213,11 +221,28 @@ Versioning, commits, tags, pushes, package publication, GitHub Release
 creation, and repository metadata changes each require explicit maintainer
 authorization.
 
+### Release key maintenance
+
+The signing key is generated once by the maintainer: a signing-only,
+passphrase-less Ed25519 key that never expires (rotation is a deliberate
+manual event — a silently expired key would break all three repositories).
+The private key is uploaded as the `RELEASE_SIGNING_KEY` Actions secret and
+exists nowhere else; the public key is committed at
+`packaging/opensst.asc` and published at the site root. Every release
+package job starts with a guard step that fails closed when the secret's
+fingerprint does not match `packaging/opensst.asc`. Rotation is: revoke the
+old key (the revocation certificate is generated at key creation and stored
+offline by the maintainer, never committed), generate a new key, update
+`packaging/opensst.asc` and the fingerprint in this file, set the new
+secret, and release a new version. The full fingerprint:
+`0000000000000000000000000000000000000000` (placeholder — replaced by
+Task 10 when the production key exists).
+
 ## Version History
 
 | Version | Date | Changes |
 |---------|------|---------|
-| 0.3.0 | 2026-11-28 | Added the gh-pages package-repository site (latest-only, single orphan commit per release) serving unsigned apt/dnf/pacman upgrade repositories, with per-family consumption smoke tests in CI and `packaging/site-build.sh`. |
+| 0.3.0 | 2026-11-28 | Added the gh-pages package-repository site (latest-only, single orphan commit per release) serving apt/dnf/pacman upgrade repositories, with per-family consumption smoke tests in CI and `packaging/site-build.sh`, and signed repositories with a project release key (apt `InRelease`, dnf embedded rpm signature and `gpgkey`, pacman `SigLevel = Required`). |
 | 0.2.1 | 2026-11-25 | `open` probes remote terminfo with `infocmp` and falls back to a supported TERM when the local one is missing remotely (for example `xterm-ghostty`), with offline tests and README terminal-compatibility notes. |
 | 0.2.0 | 2026-11-25 | Add `install.sh` as a release asset with latest/pinned installs, package-manager detection, SHA-256 verification, and a source fallback. README now documents install.sh as the only installation method. |
 | 0.1.0 | 2026-11-25 | Initial CLI: open/list/kill, reconnect, explicit `sst update` for source/DEB/RPM/pacman installs, source install, DEB/RPM/Arch packages, CI and manual release workflow. |
