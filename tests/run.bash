@@ -2186,13 +2186,19 @@ test_site_build_invocations() {
   assert_file_contains "$ci" "dnf install -y createrepo_c gnupg2" \
     "CI rpm container installs gnupg for signing"
   # The apt smoke consumes exactly what the site publishes and the README
-  # documents: the armored public key, straight into signed-by.
-  assert_file_contains "$ci" "opensst-site-key.asc" \
+  # documents: the armored public key, straight into signed-by, staged
+  # where apt's sandboxed gpgv can read it (root-owned world-readable
+  # /usr/share/keyrings, the canonical location).
+  assert_file_contains "$ci" "sudo cp site/opensst.asc /usr/share/keyrings/opensst-site-key.asc" \
     "CI apt smoke stages the published public key"
-  assert_file_contains "$ci" "signed-by=\$RUNNER_TEMP/opensst-site-key.asc" \
+  assert_file_contains "$ci" "signed-by=/usr/share/keyrings/opensst-site-key.asc" \
     "CI apt smoke consumes the armored published key"
   assert_not_contains "$(cat "$ci")" "--dearmor" \
     "CI apt smoke consumes the key exactly as published"
+  assert_file_contains "$ci" "apt-get update -oDebug::pkgAcquire::gpgv=1" \
+    "CI apt smoke diagnoses gpgv when update fails"
+  assert_file_contains "$ci" "--reinstall opensst 2>>/tmp/opensst-apt-err.log || status=\$?" \
+    "CI apt smoke fails hard when the install fails"
 
   # Pinentry flags on every batch gpg call: a regression dropping them
   # would hang CI on a pinenter prompt.

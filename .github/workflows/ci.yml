@@ -44,7 +44,7 @@ jobs:
           # Ephemeral signing key: CI proves the signed path end-to-end
           # without repository secrets (PR runs cannot read them).
           eph="$RUNNER_TEMP/eph-gnupghome"
-          rm -rf "$eph" "$RUNNER_TEMP/opensst-key.asc" "$RUNNER_TEMP/opensst-site-key.asc"
+          rm -rf "$eph" "$RUNNER_TEMP/opensst-key.asc"
           mkdir -p "$eph" && chmod 700 "$eph"
           gpg --batch --pinentry-mode loopback --passphrase '' \
             --homedir "$eph" \
@@ -56,15 +56,31 @@ jobs:
             packaging/site-build.sh deb "$VERSION" dist site
           # Consume exactly what the site publishes and the README
           # documents: the armored public key, straight into signed-by
-          # (apt >= 2.4 accepts armored key files directly).
-          cp site/opensst.asc "$RUNNER_TEMP/opensst-site-key.asc"
-          chmod 644 "$RUNNER_TEMP/opensst-site-key.asc"
-          echo "deb [signed-by=$RUNNER_TEMP/opensst-site-key.asc] file://$PWD/site/deb ./" \
+          # (apt >= 2.4 accepts armored key files directly). The key is
+          # staged where apt's sandboxed gpgv verifier can read it:
+          # root-owned, world-readable /usr/share/keyrings — apt runs the
+          # acquire workers as the _apt user, which cannot be trusted to
+          # reach runner home directories.
+          sudo cp site/opensst.asc /usr/share/keyrings/opensst-site-key.asc
+          sudo chmod 644 /usr/share/keyrings/opensst-site-key.asc
+          echo "deb [signed-by=/usr/share/keyrings/opensst-site-key.asc] file://$PWD/site/deb ./" \
             | sudo tee /etc/apt/sources.list.d/opensst-test.list >/dev/null
           : >/tmp/opensst-apt-err.log
-          sudo apt-get update 2>>/tmp/opensst-apt-err.log
-          sudo apt-get install -y --reinstall opensst 2>>/tmp/opensst-apt-err.log
-          sudo rm -f /etc/apt/sources.list.d/opensst-test.list
+          if ! sudo apt-get update 2>>/tmp/opensst-apt-err.log; then
+            # Surface the exact gpgv invocation apt used before failing.
+            sudo apt-get update -oDebug::pkgAcquire::gpgv=1 2>&1 | tail -n 40
+            cat /tmp/opensst-apt-err.log >&2
+            exit 1
+          fi
+          status=0
+          sudo apt-get install -y --reinstall opensst 2>>/tmp/opensst-apt-err.log || status=$?
+          sudo rm -f /etc/apt/sources.list.d/opensst-test.list \
+            /usr/share/keyrings/opensst-site-key.asc
+          if [ "$status" -ne 0 ]; then
+            echo '::error::apt-get install failed' >&2
+            cat /tmp/opensst-apt-err.log >&2
+            exit 1
+          fi
           sst --version | grep -Fx "sst $VERSION"
           if grep -Eq '^(W:|E:)' /tmp/opensst-apt-err.log; then
             echo '::error::apt emitted warnings or errors (no-warning guarantee violated)' >&2
