@@ -2024,6 +2024,28 @@ test_site_build_invocations() {
   assert_file_contains "$ci" "Consume the pacman repository via pacman -Sy" \
     "CI smoke-tests pacman repository consumption"
 
+  # Signed consumption: every CI job signs with an ephemeral key and
+  # consumes with verification enabled (apt signed-by, dnf gpgcheck=1
+  # with a gpgkey, pacman SigLevel = Required after pacman-key import).
+  assert_file_contains "$ci" "--quick-generate-key" \
+    "CI jobs generate ephemeral signing keys"
+  assert_file_contains "$ci" "SST_SIGNING_KEY=" \
+    "CI jobs sign the site with the ephemeral key"
+  assert_file_contains "$ci" "signed-by=" \
+    "CI apt smoke verifies signatures"
+  assert_file_contains "$ci" "gpgcheck=1" \
+    "CI dnf smoke verifies signatures"
+  assert_file_contains "$ci" "gpgkey=file://" \
+    "CI dnf smoke references the repository key"
+  assert_file_contains "$ci" "SigLevel = Required" \
+    "CI pacman smoke verifies signatures"
+  assert_file_contains "$ci" "pacman-key --lsign-key" \
+    "CI pacman smoke locally signs the repository key"
+  assert_not_contains "$(cat "$ci")" "trusted=yes" \
+    "CI drops the apt trusted opt-out"
+  assert_not_contains "$(cat "$ci")" "SigLevel = Never" \
+    "CI drops the pacman SigLevel Never opt-out"
+
   assert_file_contains "$rel" "packaging/site-build.sh deb \"\$VERSION\" dist site" \
     "release deb site build passes the family first"
   assert_file_contains "$rel" "packaging/site-build.sh rpm \"\$VERSION\" dist site" \

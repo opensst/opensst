@@ -41,8 +41,22 @@ jobs:
         run: |
           set -o pipefail
           sudo apt-get install -y dpkg-dev apt-utils
-          packaging/site-build.sh deb "$VERSION" dist site
-          echo "deb [trusted=yes] file://$PWD/site/deb ./" \
+          # Ephemeral signing key: CI proves the signed path end-to-end
+          # without repository secrets (PR runs cannot read them).
+          eph="$RUNNER_TEMP/eph-gnupghome"
+          rm -rf "$eph" "$RUNNER_TEMP/opensst-key.asc" "$RUNNER_TEMP/opensst-key.gpg"
+          mkdir -p "$eph" && chmod 700 "$eph"
+          gpg --batch --pinentry-mode loopback --passphrase '' \
+            --homedir "$eph" \
+            --quick-generate-key 'ephemeral <ci@invalid>' ed25519 sign never
+          gpg --batch --pinentry-mode loopback --passphrase '' \
+            --homedir "$eph" --export-secret-keys --armor \
+            >"$RUNNER_TEMP/opensst-key.asc"
+          SST_SIGNING_KEY="$RUNNER_TEMP/opensst-key.asc" \
+            packaging/site-build.sh deb "$VERSION" dist site
+          # apt's signed-by wants a binary keyring: dearmor the published key.
+          gpg --batch --dearmor <site/opensst.asc >"$RUNNER_TEMP/opensst-key.gpg"
+          echo "deb [signed-by=$RUNNER_TEMP/opensst-key.gpg] file://$PWD/site/deb ./" \
             | sudo tee /etc/apt/sources.list.d/opensst-test.list >/dev/null
           : >/tmp/opensst-apt-err.log
           sudo apt-get update 2>>/tmp/opensst-apt-err.log
@@ -54,6 +68,7 @@ jobs:
             cat /tmp/opensst-apt-err.log >&2
             exit 1
           fi
+          rm -rf "$eph" "$RUNNER_TEMP/opensst-key.asc" "$RUNNER_TEMP/opensst-key.gpg"
       - name: Upload DEB artifact
         uses: actions/upload-artifact@v4
         with:
@@ -74,7 +89,7 @@ jobs:
       - name: Install RPM tooling
         run: |
           sudo apt-get update
-          sudo apt-get install -y rpm
+          sudo apt-get install -y rpm rpm-sign
       - name: Build RPM
         run: packaging/build-rpm.sh "$VERSION" dist
       - name: Install and smoke test RPM in Fedora
@@ -84,17 +99,40 @@ jobs:
       - name: Consume the RPM repository via dnf
         run: |
           set -o pipefail
+          # Ephemeral signing key; the rpm is signed embedded on the host
+          # before the site is built (release pipeline shape, ephemeral
+          # key material).
+          eph="$RUNNER_TEMP/eph-gnupghome"
+          rm -rf "$eph" "$RUNNER_TEMP/opensst-key.asc"
+          mkdir -p "$eph" && chmod 700 "$eph"
+          gpg --batch --pinentry-mode loopback --passphrase '' \
+            --homedir "$eph" \
+            --quick-generate-key 'ephemeral <ci@invalid>' ed25519 sign never
+          fpr=$(gpg --batch --homedir "$eph" --list-keys --with-colons 2>/dev/null \
+            | awk -F: '$1 == "fpr" { print $10; exit }')
+          gpg --batch --pinentry-mode loopback --passphrase '' \
+            --homedir "$eph" --export-secret-keys --armor \
+            >"$RUNNER_TEMP/opensst-key.asc"
+          rpmsign --define "_gpg_name $fpr" --define "_gpg_path $eph" \
+            --define '_gpg_digest_algo sha256' \
+            --define "__gpg_sign_cmd_extra_args --batch --pinentry-mode loopback --passphrase ''" \
+            --addsign dist/opensst-*.rpm
           mkdir -p site
+          # The key file is copied into the workspace mount so the
+          # container build (read-only repo mount) can sign with it.
+          cp "$RUNNER_TEMP/opensst-key.asc" "$PWD/.ci-signing-key.asc"
           docker run --rm -v "$PWD:/repo:ro" -v "$PWD/site:/site" fedora:latest \
             bash -c "dnf install -y createrepo_c >/dev/null 2>&1 \
-              && cd /repo && packaging/site-build.sh rpm '$VERSION' /repo/dist /site \
-              && dnf --repofrompath=opensst,file:///site/rpm --setopt=opensst.gpgcheck=0 install -y opensst 2>/site/dnf-err.log \
+              && cd /repo && SST_SIGNING_KEY=/repo/.ci-signing-key.asc packaging/site-build.sh rpm '$VERSION' /repo/dist /site \
+              && dnf --repofrompath=opensst,file:///site/rpm --setopt=opensst.gpgcheck=1 --setopt=opensst.gpgkey=file:///site/opensst.asc install -y opensst 2>/site/dnf-err.log \
               && sst --version | grep -Fx 'sst $VERSION'"
+          rm -f "$PWD/.ci-signing-key.asc"
           if grep -Eq '^[Ww]arning' "$PWD/site/dnf-err.log"; then
             echo '::error::dnf emitted warnings (no-warning guarantee violated)' >&2
             cat "$PWD/site/dnf-err.log" >&2
             exit 1
           fi
+          rm -rf "$eph" "$RUNNER_TEMP/opensst-key.asc"
       - name: Upload RPM artifact
         uses: actions/upload-artifact@v4
         with:
@@ -118,7 +156,7 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Sy --noconfirm archlinux-keyring
-          pacman -Syu --noconfirm base-devel git
+          pacman -Syu --noconfirm base-devel git gnupg
       - name: Build Arch package as a non-root user
         run: |
           useradd -m builder
@@ -131,8 +169,20 @@ jobs:
           sst --version
       - name: Build and verify the pacman repository site
         run: |
-          su - builder -c "cd '$GITHUB_WORKSPACE' && packaging/site-build.sh arch '$VERSION' dist site"
+          # Ephemeral signing key: CI proves the signed path end-to-end
+          # without repository secrets (PR runs cannot read them).
+          eph="/tmp/eph-gnupghome"
+          rm -rf "$eph" /tmp/opensst-key.asc
+          mkdir -p "$eph" && chmod 700 "$eph"
+          gpg --batch --pinentry-mode loopback --passphrase '' \
+            --homedir "$eph" \
+            --quick-generate-key 'ephemeral <ci@invalid>' ed25519 sign never
+          gpg --batch --pinentry-mode loopback --passphrase '' \
+            --homedir "$eph" --export-secret-keys --armor >/tmp/opensst-key.asc
+          chmod 644 /tmp/opensst-key.asc
+          su - builder -c "cd '$GITHUB_WORKSPACE' && SST_SIGNING_KEY=/tmp/opensst-key.asc packaging/site-build.sh arch '$VERSION' dist site"
           su - builder -c "cd '$GITHUB_WORKSPACE' && SST_TESTS_FILTER='^test_site_build_arch\$' bash tests/run.bash"
+          rm -rf "$eph" /tmp/opensst-key.asc
       - name: Consume the pacman repository via pacman -Sy
         run: |
           set -o pipefail
@@ -141,9 +191,16 @@ jobs:
           # --dbpath that cannot see that install, so the leftover files
           # on disk would conflict. Remove the earlier install first.
           pacman -R --noconfirm opensst
+          # Import the repository's public key into the pacman keyring
+          # and locally sign it, so SigLevel = Required verifies both the
+          # database signature and the package signature.
+          fpr=$(gpg --batch --show-keys --with-colons site/opensst.asc \
+            | awk -F: '$1 == "fpr" {print $10; exit}')
+          pacman-key --add site/opensst.asc
+          pacman-key --lsign-key "$fpr"
           repo_root="$PWD/site/arch"
           mkdir -p /tmp/sst-repo-db /tmp/sst-repo-cache
-          printf '[options]\nHoldPkg = pacman glibc\n\n[opensst]\nServer = file://%s\nSigLevel = Never\n' \
+          printf '[options]\nHoldPkg = pacman glibc\n\n[opensst]\nServer = file://%s\nSigLevel = Required\n' \
             "$repo_root" >/tmp/opensst-pacman.conf
           status=0
           pacman -Sy --config /tmp/opensst-pacman.conf \
