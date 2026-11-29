@@ -257,6 +257,13 @@ test_update_version_readers() {
   assert_eq "$OUTPUT" 0.1.0-1 "pacman installed version"
   FAKE_PACMAN_ASSET_VERSION=0.1.1-1 run_sourced _sst_asset_version pacman "$file"
   assert_eq "$OUTPUT" 0.1.1-1 "pacman asset version"
+  # pacman -Qip localizes field labels; sst must pin LC_ALL=C so its
+  # "Version :" parse cannot break in a non-English locale (a real
+  # zh_CN.C.UTF-8 user hit this: update --check failed to read the
+  # version of the freshly published 0.3.0 asset).
+  FAKE_PACMAN_LOCALIZED=1 FAKE_PACMAN_ASSET_VERSION=0.1.1-1 \
+    run_sourced _sst_asset_version pacman "$file"
+  assert_eq "$OUTPUT" 0.1.1-1 "pacman asset version in a localized locale"
 
   run_sourced _sst_installed_version source "$exe"
   assert_eq "$OUTPUT" 0.3.0 "source installed version"

@@ -23,7 +23,14 @@ case ${1-} in
     ;;
   -Qip)
     if [[ -n ${FAKE_PACMAN_ASSET_VERSION-} ]]; then
-      printf 'Name            : opensst\nVersion         : %s\n' "$FAKE_PACMAN_ASSET_VERSION"
+      # Real pacman localizes the field labels ("Version" becomes
+      # "版本" etc.); only LC_ALL=C guarantees English output. The fake
+      # mirrors that contract for FAKE_PACMAN_LOCALIZED=1.
+      if [[ ${FAKE_PACMAN_LOCALIZED-} == 1 && ${LC_ALL-} != C && ${LC_ALL-} != C.UTF-8 ]]; then
+        printf '名字           : opensst\n版本           : %s\n' "$FAKE_PACMAN_ASSET_VERSION"
+      else
+        printf 'Name            : opensst\nVersion         : %s\n' "$FAKE_PACMAN_ASSET_VERSION"
+      fi
       exit 0
     fi
     exit 1

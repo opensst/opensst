@@ -303,7 +303,9 @@ _sst_asset_version() {
         _SST_VERSION_ERROR='pacman is required to inspect the downloaded Arch package'
         return 127
       fi
-      out=$(pacman -Qip "$file" 2>/dev/null) || out=''
+      # pacman -Qip localizes its field labels ("Version" is "版本" in
+      # zh_CN); LC_ALL=C pins the output so the parse below is stable.
+      out=$(LC_ALL=C pacman -Qip "$file" 2>/dev/null) || out=''
       out=$(printf '%s\n' "$out" | sed -n 's/^Version[[:space:]]*:[[:space:]]*//p' | head -n1)
       ;;
     source)
