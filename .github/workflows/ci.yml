@@ -44,7 +44,7 @@ jobs:
           # Ephemeral signing key: CI proves the signed path end-to-end
           # without repository secrets (PR runs cannot read them).
           eph="$RUNNER_TEMP/eph-gnupghome"
-          rm -rf "$eph" "$RUNNER_TEMP/opensst-key.asc" "$RUNNER_TEMP/opensst-key.gpg"
+          rm -rf "$eph" "$RUNNER_TEMP/opensst-key.asc" "$RUNNER_TEMP/opensst-site-key.asc"
           mkdir -p "$eph" && chmod 700 "$eph"
           gpg --batch --pinentry-mode loopback --passphrase '' \
             --homedir "$eph" \
@@ -54,9 +54,12 @@ jobs:
             >"$RUNNER_TEMP/opensst-key.asc"
           SST_SIGNING_KEY="$RUNNER_TEMP/opensst-key.asc" \
             packaging/site-build.sh deb "$VERSION" dist site
-          # apt's signed-by wants a binary keyring: dearmor the published key.
-          gpg --batch --dearmor <site/opensst.asc >"$RUNNER_TEMP/opensst-key.gpg"
-          echo "deb [signed-by=$RUNNER_TEMP/opensst-key.gpg] file://$PWD/site/deb ./" \
+          # Consume exactly what the site publishes and the README
+          # documents: the armored public key, straight into signed-by
+          # (apt >= 2.4 accepts armored key files directly).
+          cp site/opensst.asc "$RUNNER_TEMP/opensst-site-key.asc"
+          chmod 644 "$RUNNER_TEMP/opensst-site-key.asc"
+          echo "deb [signed-by=$RUNNER_TEMP/opensst-site-key.asc] file://$PWD/site/deb ./" \
             | sudo tee /etc/apt/sources.list.d/opensst-test.list >/dev/null
           : >/tmp/opensst-apt-err.log
           sudo apt-get update 2>>/tmp/opensst-apt-err.log
@@ -68,7 +71,7 @@ jobs:
             cat /tmp/opensst-apt-err.log >&2
             exit 1
           fi
-          rm -rf "$eph" "$RUNNER_TEMP/opensst-key.asc" "$RUNNER_TEMP/opensst-key.gpg"
+          rm -rf "$eph" "$RUNNER_TEMP/opensst-key.asc" "$RUNNER_TEMP/opensst-site-key.asc"
       - name: Upload DEB artifact
         uses: actions/upload-artifact@v4
         with:

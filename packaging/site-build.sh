@@ -253,20 +253,30 @@ case $family in
     cp "$dist/$pkg" "$site/arch/.pkg.tmp"
     mv "$site/arch/.pkg.tmp" "$site/arch/$pkg"
     cp "$dist/$pkg" "$build/$pkg"
+    if [[ -n ${SST_SIGNING_KEY:-} ]]; then
+      # The package signature is created first, in binary form (repo-add
+      # refuses armored package signatures), so repo-add --include-sigs
+      # embeds it base64-encoded in the db's %PGPSIG% field — pacman
+      # reads package signatures from the db, exactly like a native
+      # signed repository. Package bytes are never modified (they are
+      # byte-identical to the release assets).
+      sgn_run --detach-sign --output "$build/$pkg.sig" "$dist/$pkg"
+    fi
     # repo-add writes opensst.db.tar.gz plus an opensst.db symlink and
     # files databases; only the materialized opensst.db is published
     # (pacman requests exactly that name and git cannot store the symlink).
-    repo-add "$build/opensst.db.tar.gz" "$build/$pkg" >/dev/null
+    repo-add --include-sigs "$build/opensst.db.tar.gz" "$build/$pkg" >/dev/null
     rm -f "$build/opensst.db"
     mv "$build/opensst.db.tar.gz" "$build/opensst.db"
     cp "$build/opensst.db" "$site/arch/.db.tmp"
     mv "$site/arch/.db.tmp" "$site/arch/opensst.db"
     if [[ -n ${SST_SIGNING_KEY:-} ]]; then
-      # Detached signatures beside the artifacts; package bytes are never
-      # modified (they are byte-identical to the release assets).
-      sgn_run --detach-sign --armor --output "$site/arch/.pkg.sig.tmp" "$dist/$pkg"
+      # Detached binary signatures beside the artifacts, matching repo-add's
+      # own signer: armored .sig files cannot be key-id-extracted by pacman
+      # (it reports "signature format error" on them).
+      cp "$build/$pkg.sig" "$site/arch/.pkg.sig.tmp"
       mv "$site/arch/.pkg.sig.tmp" "$site/arch/$pkg.sig"
-      sgn_run --detach-sign --armor --output "$site/arch/.db.sig.tmp" "$site/arch/opensst.db"
+      sgn_run --detach-sign --output "$site/arch/.db.sig.tmp" "$site/arch/opensst.db"
       mv "$site/arch/.db.sig.tmp" "$site/arch/opensst.db.sig"
     fi
     ;;

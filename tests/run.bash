@@ -1708,7 +1708,7 @@ test_site_build_arch() {
   # Signed mode (gpg is checked here rather than in the skip-gate so the
   # unsigned semantics above stay testable on hosts without gpg).
   if command -v gpg >/dev/null 2>&1; then
-    local keyf verify_home pkg_sha_before
+    local keyf verify_home pkg_sha_before embedded
     make_ephemeral_key "$TMP/arch-key-home" >/dev/null
     export_ephemeral_public "$TMP/arch-key-home" "$TMP/arch-key.asc"
     gpg --batch --pinentry-mode loopback --passphrase '' \
@@ -1727,6 +1727,20 @@ test_site_build_arch() {
     entries=$(ls -A "$site/arch" | wc -l | tr -d ' ')
     assert_eq "$entries" 4 "signed arch directory holds exactly four entries"
 
+    # pacman's signature parsers want binary .sig files: repo-add refuses
+    # armored package signatures when embedding PGPSIG, and pacman cannot
+    # key-id-extract an armored .sig (it reports "signature format error").
+    if head -c 64 "$site/arch/$pkg.sig" | grep -q 'BEGIN PGP'; then
+      fail "arch package signature is binary, not armored"
+    else
+      pass "arch package signature is binary, not armored"
+    fi
+    if head -c 64 "$site/arch/opensst.db.sig" | grep -q 'BEGIN PGP'; then
+      fail "arch db signature is binary, not armored"
+    else
+      pass "arch db signature is binary, not armored"
+    fi
+
     verify_home="$TMP/arch-verify-home"
     rm -rf "$verify_home"
     mkdir -p "$verify_home"
@@ -1742,6 +1756,23 @@ test_site_build_arch() {
       "$site/arch/opensst.db.sig" "$site/arch/opensst.db" \
       >"$TMP/stdout" 2>"$TMP/stderr" || STATUS=$?
     assert_eq "$STATUS" 0 "db signature verifies against the site key"
+
+    # The db embeds the binary package signature, base64-encoded in the
+    # %PGPSIG% field — pacman reads package signatures from the db, exactly
+    # like a native signed Arch repository (repo-add --include-sigs).
+    embedded=$(bsdtar -xOf "$site/arch/opensst.db" 2>/dev/null \
+      | awk '/^%PGPSIG%$/{f=1;next} f && NF==0{f=0} f{print}')
+    if [[ -n $embedded ]]; then
+      pass "arch db embeds the package signature (PGPSIG)"
+    else
+      fail "arch db embeds the package signature (PGPSIG)"
+    fi
+    printf '%s' "$embedded" | base64 -d >"$TMP/embedded-pkg.sig" 2>/dev/null
+    gpg --batch --homedir "$verify_home" --verify \
+      "$TMP/embedded-pkg.sig" "$site/arch/$pkg" \
+      >"$TMP/stdout" 2>"$TMP/stderr" || STATUS=$?
+    assert_eq "$STATUS" 0 \
+      "embedded package signature verifies against the site key"
 
     # Unsigned rerun: signatures and site root key are removed.
     run_capture "$sb" arch "$version" "$dist" "$site"
@@ -2154,6 +2185,14 @@ test_site_build_invocations() {
   # fedora:latest has no gpg; the container build needs it for signing.
   assert_file_contains "$ci" "dnf install -y createrepo_c gnupg2" \
     "CI rpm container installs gnupg for signing"
+  # The apt smoke consumes exactly what the site publishes and the README
+  # documents: the armored public key, straight into signed-by.
+  assert_file_contains "$ci" "opensst-site-key.asc" \
+    "CI apt smoke stages the published public key"
+  assert_file_contains "$ci" "signed-by=\$RUNNER_TEMP/opensst-site-key.asc" \
+    "CI apt smoke consumes the armored published key"
+  assert_not_contains "$(cat "$ci")" "--dearmor" \
+    "CI apt smoke consumes the key exactly as published"
 
   # Pinentry flags on every batch gpg call: a regression dropping them
   # would hang CI on a pinenter prompt.
@@ -2182,6 +2221,8 @@ test_site_build_invocations() {
     "site-build requires a signature in checksig output"
   assert_file_contains "$sb" "LC_ALL=C rpm --dbpath" \
     "site-build parses checksig output in a pinned locale"
+  assert_file_contains "$sb" "repo-add --include-sigs" \
+    "site-build embeds package signatures in the pacman db"
 
   assert_file_contains "$rel" "packaging/site-build.sh deb \"\$VERSION\" dist site" \
     "release deb site build passes the family first"

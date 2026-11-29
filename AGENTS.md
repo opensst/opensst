@@ -142,7 +142,12 @@ host. The fake SSH fixture is the only SSH executable tests may reach.
 - `packaging/site-build.sh` rebuilds one family's site section from
   that release's package artifacts. The pacman database is a regular
   file named `opensst.db` with exactly one entry (repo-add cannot
-  accumulate versions); RPM repodata compression is pinned to gzip.
+  accumulate versions); pacman signatures are binary detached `.sig`
+  files, never armored (repo-add refuses armored package signatures and
+  pacman's key-id extraction cannot parse them), and the package
+  signature is embedded base64 in the db's `%PGPSIG%` via
+  `repo-add --include-sigs`; RPM repodata compression is pinned to
+  gzip.
   `install.sh` never modifies system package-manager configuration.
 - Do not add automatic privilege escalation to Makefile targets.
 - Keep DEB, RPM, and pacman paths aligned at `/usr/bin/sst`.
