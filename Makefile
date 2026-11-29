@@ -12,10 +12,12 @@ check:
 	bash -n bin/sst
 	bash -n install.sh
 	bash -n tests/run.bash
+	bash -n tests/lib/signing.bash
 	bash -n packaging/build-deb.sh
 	bash -n packaging/build-rpm.sh
 	bash -n packaging/build-arch.sh
 	bash -n packaging/release-assets.sh
+	bash -n packaging/site-build.sh
 	$(MAKE) test
 
 install:

@@ -60,7 +60,8 @@ if [[ ! -f $dist/$pkg ]]; then
   exit 2
 fi
 
-# Probe the raw source asset when it is staged alongside the packages (the# release pipeline stages it); local test runs may only have the packages.
+# Probe the raw source asset when it is staged alongside the packages (the
+# release pipeline stages it); local test runs may only have the packages.
 if [[ -f $dist/sst ]]; then
   reported=$(bash "$dist/sst" --version 2>/dev/null) || reported=''
   if [[ $reported != "sst $version" ]]; then
@@ -82,6 +83,22 @@ if [[ -n ${SST_SIGNING_KEY:-} ]]; then
     printf 'site-build: gpg not found; install gnupg to sign\n' >&2
     exit 127
   fi
+  # The key must import and carry a secret key: probed here, before any
+  # family subdirectory is rebuilt, so a corrupt or public-only key can
+  # never wipe a previously published section and fail halfway.
+  sgn_probe=$(mktemp -d)
+  chmod 700 "$sgn_probe"
+  if ! gpg --batch --homedir "$sgn_probe" --import "$SST_SIGNING_KEY" >/dev/null 2>&1; then
+    rm -rf "$sgn_probe"
+    printf 'site-build: signing key import failed\n' >&2
+    exit 2
+  fi
+  if [[ -z $(gpg --batch --homedir "$sgn_probe" --list-secret-keys 2>/dev/null) ]]; then
+    rm -rf "$sgn_probe"
+    printf 'site-build: signing key contains no secret key\n' >&2
+    exit 2
+  fi
+  rm -rf "$sgn_probe"
 fi
 
 mkdir -p "$site"
@@ -89,15 +106,19 @@ site=$(cd -- "$site" && pwd)
 
 # sgn_run: run gpg with the signing key in an isolated, throwaway
 # GNUPGHOME. Every signing operation goes through this wrapper so the
-# user's keyring is never touched and no key material persists.
+# user's keyring is never touched and no key material persists — the
+# keyring is removed even when gpg fails.
 sgn_run() {
-  local home
+  local home status=0
   home=$(mktemp -d)
   chmod 700 "$home"
-  gpg --batch --homedir "$home" --import "$SST_SIGNING_KEY" >/dev/null 2>&1
+  if ! gpg --batch --homedir "$home" --import "$SST_SIGNING_KEY" >/dev/null 2>&1; then
+    rm -rf "$home"
+    printf 'site-build: signing key import failed\n' >&2
+    exit 2
+  fi
   gpg --batch --pinentry-mode loopback --passphrase '' \
-    --homedir "$home" "$@"
-  local status=$?
+    --homedir "$home" "$@" || status=$?
   rm -rf "$home"
   return "$status"
 }
@@ -108,7 +129,11 @@ sgn_export_public() {
   local out=$1 home fpr
   home=$(mktemp -d)
   chmod 700 "$home"
-  gpg --batch --homedir "$home" --import "$SST_SIGNING_KEY" >/dev/null 2>&1
+  if ! gpg --batch --homedir "$home" --import "$SST_SIGNING_KEY" >/dev/null 2>&1; then
+    rm -rf "$home"
+    printf 'site-build: signing key import failed\n' >&2
+    exit 2
+  fi
   fpr=$(gpg --batch --homedir "$home" --list-keys --with-colons 2>/dev/null \
     | awk -F: '$1 == "fpr" { print $10; exit }')
   if [[ -z $fpr ]]; then
@@ -116,7 +141,11 @@ sgn_export_public() {
     printf 'site-build: signing key contains no primary key\n' >&2
     exit 2
   fi
-  gpg --batch --homedir "$home" --armor --export "$fpr" >"$out.tmp"
+  if ! gpg --batch --homedir "$home" --armor --export "$fpr" >"$out.tmp" 2>/dev/null; then
+    rm -rf "$home" "$out.tmp"
+    printf 'site-build: signing key public export failed\n' >&2
+    exit 2
+  fi
   rm -rf "$home"
   mv "$out.tmp" "$out"
 }
@@ -155,6 +184,41 @@ case $family in
       printf 'site-build: createrepo_c not found; install createrepo-c\n' >&2
       exit 127
     fi
+    if [[ -n ${SST_SIGNING_KEY:-} ]]; then
+      # The release pipeline signs the rpm embedded (rpmsign) before it
+      # reaches the site. Verify the embedded signature against the
+      # signing key's public half in an isolated rpm database — real
+      # verification, not output matching (checksig wording differs
+      # across rpm versions). The gate runs before any filesystem write,
+      # so a failed check never destroys the published section; the
+      # documented configuration is gpgcheck=1, and an unsigned or
+      # wrong-key rpm would break every verifying consumer.
+      if ! command -v rpm >/dev/null 2>&1; then
+        printf 'site-build: rpm not found; install rpm to verify signatures\n' >&2
+        exit 127
+      fi
+      sgn_vhome=$(mktemp -d)
+      sgn_vdb=$(mktemp -d)
+      chmod 700 "$sgn_vhome"
+      if ! gpg --batch --homedir "$sgn_vhome" --import "$SST_SIGNING_KEY" >/dev/null 2>&1; then
+        rm -rf "$sgn_vhome" "$sgn_vdb"
+        printf 'site-build: signing key import failed\n' >&2
+        exit 2
+      fi
+      gpg --batch --homedir "$sgn_vhome" --armor --export \
+        >"$sgn_vhome/pub.asc" 2>/dev/null
+      if ! rpm --dbpath "$sgn_vdb" --import "$sgn_vhome/pub.asc" >/dev/null 2>&1; then
+        rm -rf "$sgn_vhome" "$sgn_vdb"
+        printf 'site-build: could not import the signing public key into rpm\n' >&2
+        exit 2
+      fi
+      if ! rpm --dbpath "$sgn_vdb" --checksig "$dist/$pkg" >/dev/null 2>&1; then
+        rm -rf "$sgn_vhome" "$sgn_vdb"
+        printf 'site-build: rpm is not signed by SST_SIGNING_KEY (unsigned or wrong key)\n' >&2
+        exit 2
+      fi
+      rm -rf "$sgn_vhome" "$sgn_vdb"
+    fi
     # gzip repodata is pinned: zstd-compressed metadata is unreadable by
     # older dnf4 clients (support floor). --general-compress-type governs
     # primary, filelists, and other too; the plain --compress-type only
@@ -162,21 +226,6 @@ case $family in
     # three zstd-compressed. The family subdirectory is rebuilt from
     # scratch, like every family.
     rm -rf "$site/rpm"
-    if [[ -n ${SST_SIGNING_KEY:-} ]]; then
-      # The release pipeline signs the rpm embedded (rpmsign) before it
-      # reaches the site; fail closed if this one is unsigned — the
-      # documented configuration is gpgcheck=1, and publishing an
-      # unsigned rpm would break every verifying consumer.
-      if ! command -v rpm >/dev/null 2>&1; then
-        printf 'site-build: rpm not found; install rpm to verify signatures\n' >&2
-        exit 127
-      fi
-      checksig=$(rpm --checksig "$dist/$pkg" 2>/dev/null) || checksig=''
-      if [[ $checksig != *pgp* && $checksig != *PGP* ]]; then
-        printf 'site-build: rpm is not signed but SST_SIGNING_KEY is set\n' >&2
-        exit 2
-      fi
-    fi
     mkdir -p "$site/rpm"
     cp "$dist/$pkg" "$site/rpm/.pkg.tmp"
     mv "$site/rpm/.pkg.tmp" "$site/rpm/$pkg"

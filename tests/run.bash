@@ -1478,12 +1478,20 @@ test_release_workflow() {
   assert_eq "$sign_count" 3 "publish-site signs every family build"
   assert_contains "$site_slice" "sha256sum -c" \
     "publish-site verifies the downloaded assets against SHA256SUMS"
-  assert_file_contains "$release" "rpm-sign" \
-    "release installs rpm-sign for embedded signatures"
+  assert_file_contains "$release" "rpm --dbpath" \
+    "release verifies the rpm signature in an isolated rpm db"
   assert_file_contains "$release" "base-devel git gnupg" \
     "release arch job installs gnupg for the key guard"
+  assert_file_contains "$release" "opensst-release-key.asc" \
+    "release stages the signing key in the runner temp dir"
+  assert_file_contains "$release" "if: always()" \
+    "release removes the staged signing key on every path"
   assert_not_contains "$(cat "$release")" 'echo "$RELEASE_SIGNING_KEY"' \
     "release never echoes the signing key secret"
+  assert_not_contains "$(cat "$release")" 'echo $RELEASE_SIGNING_KEY' \
+    "release never echoes the signing key unquoted"
+  assert_not_contains "$(cat "$release")" "set -x" \
+    "release never traces commands that carry the secret"
 }
 
 test_ci_workflow() {
@@ -1496,6 +1504,10 @@ test_ci_workflow() {
     "dnf consumption smoke rejects case-variant warnings"
   assert_file_contains "$ROOT/Makefile" "bash -n install.sh" \
     "make check syntax-checks install.sh"
+  assert_file_contains "$ROOT/Makefile" "bash -n packaging/site-build.sh" \
+    "make check syntax-checks site-build.sh"
+  assert_file_contains "$ROOT/Makefile" "bash -n tests/lib/signing.bash" \
+    "make check syntax-checks the signing helper"
 }
 
 test_site_build_validation() {
@@ -1555,6 +1567,25 @@ test_site_build_validation() {
   SST_SIGNING_KEY="$dist" run_capture "$sb" arch "$version" "$dist" "$site"
   assert_eq "$STATUS" 2 "site-build rejects a signing key that is a directory"
   assert_contains "$ERROR" "signing key" "directory key reports on stderr"
+
+  # A corrupt key file fails closed with a clear message before any
+  # family subdirectory is rebuilt.
+  printf 'not a key at all\n' >"$TMP/garbage-key.asc"
+  SST_SIGNING_KEY="$TMP/garbage-key.asc" run_capture "$sb" arch "$version" "$dist" "$site"
+  assert_eq "$STATUS" 2 "site-build rejects a corrupt signing key"
+  assert_contains "$ERROR" "import failed" "corrupt key names the import failure"
+  assert_absent "$site/arch" "corrupt key writes no site subdirectory"
+
+  if command -v gpg >/dev/null 2>&1; then
+    # A public-only key can pass file checks but cannot sign: rejected
+    # early, before any family subdirectory is rebuilt.
+    make_ephemeral_key "$TMP/pubonly-home" >/dev/null
+    export_ephemeral_public "$TMP/pubonly-home" "$TMP/pubonly-key.asc"
+    SST_SIGNING_KEY="$TMP/pubonly-key.asc" run_capture "$sb" arch "$version" "$dist" "$site"
+    assert_eq "$STATUS" 2 "site-build rejects a public-only signing key"
+    assert_contains "$ERROR" "no secret key" "public-only key names the missing secret key"
+    assert_absent "$site/arch" "public-only key writes no site subdirectory"
+  fi
 
   assert_absent "$site/arch" "failed validation writes no site subdirectory"
 
@@ -1776,8 +1807,12 @@ test_site_build_deb() {
   if command -v gpg >/dev/null 2>&1; then
     local keyf verify_home
     make_ephemeral_key "$TMP/deb-key-home" >/dev/null
-    export_ephemeral_public "$TMP/deb-key-home" "$TMP/deb-key.asc"
-    keyf="$TMP/deb-key.asc"
+    # SST_SIGNING_KEY must carry the secret half; the public half is
+    # published by the build itself.
+    gpg --batch --pinentry-mode loopback --passphrase '' \
+      --homedir "$TMP/deb-key-home" --export-secret-keys --armor \
+      >"$TMP/deb-key.priv.asc" 2>/dev/null
+    keyf="$TMP/deb-key.priv.asc"
     SST_SIGNING_KEY="$keyf" run_capture "$sb" deb "$version" "$dist" "$site"
     assert_eq "$STATUS" 0 "site-build deb succeeds with signing"
     assert_file "$site/deb/InRelease" "signed deb has InRelease"
@@ -1881,12 +1916,45 @@ test_site_build_rpm() {
     assert_file "$rpm_site_signed/opensst.asc" \
       "signed rpm build publishes the site root key"
 
-    # Fail-closed: an unsigned rpm with a signing key never builds
-    # repodata.
-    SST_SIGNING_KEY="$keyf" run_capture "$sb" rpm "$version" "$dist" "$site"
+    # The embedded signature must verify against the published site key
+    # (a wrong-key rpm must not slip through as "signed").
+    local rpm_vdb
+    rpm_vdb="$TMP/rpm-verify-db"
+    rm -rf "$rpm_vdb"
+    mkdir -p "$rpm_vdb"
+    rpm --dbpath "$rpm_vdb" --import "$rpm_site_signed/opensst.asc" \
+      >"$TMP/stdout" 2>"$TMP/stderr" || STATUS=$?
+    assert_eq "$STATUS" 0 "site key imports into the isolated rpm database"
+    rpm --dbpath "$rpm_vdb" --checksig "$rpm_site_signed/rpm/$pkg" \
+      >"$TMP/stdout" 2>"$TMP/stderr" || STATUS=$?
+    assert_eq "$STATUS" 0 \
+      "embedded rpm signature verifies against the site key"
+    rm -rf "$rpm_vdb"
+
+    # Fail-closed: an unsigned rpm with a signing key never builds an
+    # rpm section (verified on a fresh site directory).
+    local fail_site
+    fail_site="$TMP/site-rpm-fail"
+    rm -rf "$fail_site"
+    mkdir -p "$fail_site"
+    SST_SIGNING_KEY="$keyf" run_capture "$sb" rpm "$version" "$dist" "$fail_site"
     assert_eq "$STATUS" 2 "unsigned rpm fails closed with a signing key"
     assert_contains "$ERROR" "not signed" "unsigned rpm failure names the cause"
-    assert_absent "$site/rpm/repodata" "failed verification writes no repodata"
+    assert_absent "$fail_site/rpm" "failed verification writes no rpm section"
+
+    # Fail-closed: an rpm signed by a different key is equally rejected.
+    local wrong_site
+    make_ephemeral_key "$TMP/rpm-wrong-key-home" >/dev/null
+    gpg --batch --pinentry-mode loopback --passphrase '' \
+      --homedir "$TMP/rpm-wrong-key-home" --export-secret-keys --armor \
+      >"$TMP/rpm-wrong-key.priv.asc" 2>/dev/null
+    wrong_site="$TMP/site-rpm-wrong"
+    rm -rf "$wrong_site"
+    mkdir -p "$wrong_site"
+    SST_SIGNING_KEY="$TMP/rpm-wrong-key.priv.asc" run_capture "$sb" rpm \
+      "$version" "$TMP/rpm-signed-dist" "$wrong_site"
+    assert_eq "$STATUS" 2 "wrong-key rpm fails closed"
+    assert_absent "$wrong_site/rpm" "wrong-key failure writes no rpm section"
   fi
 }
 
@@ -2073,6 +2141,38 @@ test_site_build_invocations() {
     "CI drops the apt trusted opt-out"
   assert_not_contains "$(cat "$ci")" "SigLevel = Never" \
     "CI drops the pacman SigLevel Never opt-out"
+
+  # Ubuntu ships rpmsign inside the rpm package; there is no rpm-sign
+  # package and installing it fails the whole job.
+  assert_not_contains "$(cat "$ci")" "rpm-sign" \
+    "CI installs no nonexistent rpm-sign package"
+  assert_not_contains "$(cat "$rel")" "rpm-sign" \
+    "release installs no nonexistent rpm-sign package"
+  # fedora:latest has no gpg; the container build needs it for signing.
+  assert_file_contains "$ci" "dnf install -y createrepo_c gnupg2" \
+    "CI rpm container installs gnupg for signing"
+
+  # Pinentry flags on every batch gpg call: a regression dropping them
+  # would hang CI on a pinenter prompt.
+  assert_file_contains "$sb" "--pinentry-mode loopback --passphrase ''" \
+    "site-build gpg calls stay noninteractive"
+  assert_file_contains "$ci" "--pinentry-mode loopback --passphrase ''" \
+    "CI gpg calls stay noninteractive"
+  assert_file_contains "$rel" "--pinentry-mode loopback --passphrase ''" \
+    "release gpg calls stay noninteractive"
+  local pin_count
+  pin_count=$(grep -c -F -- "--pinentry-mode loopback --passphrase ''" "$ci")
+  if (( pin_count >= 3 )); then
+    pass "CI pins noninteractive gpg in every job"
+  else
+    fail "CI pins noninteractive gpg in every job (found $pin_count)"
+  fi
+  assert_file_contains "$sb" "gpg not found; install gnupg to sign" \
+    "site-build names the missing gpg tool"
+  # rpm signatures are verified against the signing key in an isolated
+  # rpm database, not by substring-matching checksig output.
+  assert_file_contains "$sb" "rpm --dbpath" \
+    "site-build verifies rpm signatures in an isolated rpm db"
 
   assert_file_contains "$rel" "packaging/site-build.sh deb \"\$VERSION\" dist site" \
     "release deb site build passes the family first"

@@ -126,7 +126,7 @@ jobs:
       - name: Install RPM tooling
         run: |
           sudo apt-get update
-          sudo apt-get install -y rpm rpm-sign
+          sudo apt-get install -y rpm
       - name: "Guard: release key matches packaging/opensst.asc"
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
@@ -159,6 +159,7 @@ jobs:
           set -eu
           key="$RUNNER_TEMP/opensst-release-key.asc"
           gh=$(mktemp -d)
+          vdb=$(mktemp -d)
           chmod 700 "$gh"
           printf '%s' "$RELEASE_SIGNING_KEY" >"$key"
           gpg --batch --homedir "$gh" --import "$key" >/dev/null 2>&1
@@ -168,8 +169,14 @@ jobs:
             --define '_gpg_digest_algo sha256' \
             --define "__gpg_sign_cmd_extra_args --batch --pinentry-mode loopback --passphrase ''" \
             --addsign dist/opensst-*.rpm
-          rpm --checksig dist/opensst-*.rpm
-          rm -rf "$gh" "$key"
+          # Verify the embedded signature against the release key's public
+          # half in an isolated rpm database: the system rpmdb carries no
+          # trust in this key, so a bare checksig would fail with NOKEY.
+          gpg --batch --homedir "$gh" --armor --export \
+            >"$RUNNER_TEMP/opensst-release-pub.asc"
+          rpm --dbpath "$vdb" --import "$RUNNER_TEMP/opensst-release-pub.asc"
+          rpm --dbpath "$vdb" --checksig dist/opensst-*.rpm
+          rm -rf "$gh" "$vdb" "$key" "$RUNNER_TEMP/opensst-release-pub.asc"
       - name: Install and smoke test RPM in Fedora
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" fedora:latest \
@@ -330,20 +337,26 @@ jobs:
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
-          printf '%s' "$RELEASE_SIGNING_KEY" >"$PWD/.release-signing-key.asc"
-          chmod 600 "$PWD/.release-signing-key.asc"
+          printf '%s' "$RELEASE_SIGNING_KEY" >"$RUNNER_TEMP/opensst-release-key.asc"
+          chmod 600 "$RUNNER_TEMP/opensst-release-key.asc"
       - name: Build the deb and rpm site sections
         run: |
-          SST_SIGNING_KEY="$PWD/.release-signing-key.asc" \
+          SST_SIGNING_KEY="$RUNNER_TEMP/opensst-release-key.asc" \
             packaging/site-build.sh deb "$VERSION" dist site
-          SST_SIGNING_KEY="$PWD/.release-signing-key.asc" \
+          SST_SIGNING_KEY="$RUNNER_TEMP/opensst-release-key.asc" \
             packaging/site-build.sh rpm "$VERSION" dist site
       - name: Build the arch site section
         run: |
-          docker run --rm -v "$PWD:/work" -w /work archlinux:latest \
-            bash -c "pacman -Sy --noconfirm gnupg >/dev/null 2>&1 && SST_SIGNING_KEY=/work/.release-signing-key.asc packaging/site-build.sh arch '$VERSION' dist site"
+          # Mount only the key file (read-only) into the container; the
+          # runner workspace never holds a copy.
+          docker run --rm -v "$PWD:/work" -w /work \
+            -v "$RUNNER_TEMP/opensst-release-key.asc:/signing-key.asc:ro" \
+            archlinux:latest \
+            bash -c "pacman -Sy --noconfirm gnupg >/dev/null 2>&1 && SST_SIGNING_KEY=/signing-key.asc packaging/site-build.sh arch '$VERSION' dist site"
           sudo chown -R "$(id -u):$(id -g)" site
-          rm -f "$PWD/.release-signing-key.asc"
+      - name: Remove the staged release signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/opensst-release-key.asc"
       - name: Publish the orphan gh-pages commit
         run: |
           cd site

@@ -16,7 +16,7 @@ jobs:
       - name: Install index tooling
         run: |
           sudo apt-get update
-          sudo apt-get install -y dpkg-dev apt-utils createrepo-c rpm rpm-sign
+          sudo apt-get install -y dpkg-dev apt-utils createrepo-c rpm
       - name: Run checks
         run: make check
 
@@ -89,7 +89,7 @@ jobs:
       - name: Install RPM tooling
         run: |
           sudo apt-get update
-          sudo apt-get install -y rpm rpm-sign
+          sudo apt-get install -y rpm
       - name: Build RPM
         run: packaging/build-rpm.sh "$VERSION" dist
       - name: Install and smoke test RPM in Fedora
@@ -122,7 +122,7 @@ jobs:
           # container build (read-only repo mount) can sign with it.
           cp "$RUNNER_TEMP/opensst-key.asc" "$PWD/.ci-signing-key.asc"
           docker run --rm -v "$PWD:/repo:ro" -v "$PWD/site:/site" fedora:latest \
-            bash -c "dnf install -y createrepo_c >/dev/null 2>&1 \
+            bash -c "dnf install -y createrepo_c gnupg2 >/dev/null 2>&1 \
               && cd /repo && SST_SIGNING_KEY=/repo/.ci-signing-key.asc packaging/site-build.sh rpm '$VERSION' /repo/dist /site \
               && dnf --repofrompath=opensst,file:///site/rpm --setopt=opensst.gpgcheck=1 --setopt=opensst.gpgkey=file:///site/opensst.asc install -y opensst 2>/site/dnf-err.log \
               && sst --version | grep -Fx 'sst $VERSION'"
