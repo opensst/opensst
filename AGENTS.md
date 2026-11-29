@@ -31,9 +31,9 @@ Makefile                 Test, check, install, uninstall, package targets
 make check                              # syntax checks + tests
 make install PREFIX=/usr/local          # source install
 make uninstall PREFIX=/usr/local        # source uninstall
-make package-deb VERSION=0.3.0          # build dist/opensst_0.3.0_all.deb
-make package-rpm VERSION=0.3.0          # build dist/opensst-0.3.0-1.noarch.rpm
-make package-arch VERSION=0.3.0         # build dist/opensst-0.3.0-1-any.pkg.tar.zst
+make package-deb VERSION=0.3.1          # build dist/opensst_0.3.1_all.deb
+make package-rpm VERSION=0.3.1          # build dist/opensst-0.3.1-1.noarch.rpm
+make package-arch VERSION=0.3.1         # build dist/opensst-0.3.1-1-any.pkg.tar.zst
 bash tests/run.bash                     # tests only
 ```
 
@@ -248,6 +248,7 @@ secret, and release a new version. The full fingerprint:
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 0.3.1 | 2026-11-29 | Fixed `sst update` failing to read the pacman asset version in non-English locales (pacman localizes `pacman -Qip` field labels; the call now pins `LC_ALL=C`), and the README now recommends the signed package repositories as the primary installation method with `install.sh` as the fallback. |
 | 0.3.0 | 2026-11-28 | Added the gh-pages package-repository site (latest-only, single orphan commit per release) serving apt/dnf/pacman upgrade repositories, with per-family consumption smoke tests in CI and `packaging/site-build.sh`, and signed repositories with a project release key (apt `InRelease`, dnf embedded rpm signature and `gpgkey`, pacman `SigLevel = Required`). |
 | 0.2.1 | 2026-11-25 | `open` probes remote terminfo with `infocmp` and falls back to a supported TERM when the local one is missing remotely (for example `xterm-ghostty`), with offline tests and README terminal-compatibility notes. |
 | 0.2.0 | 2026-11-25 | Add `install.sh` as a release asset with latest/pinned installs, package-manager detection, SHA-256 verification, and a source fallback. README now documents install.sh as the only installation method. |
