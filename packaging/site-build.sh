@@ -205,7 +205,7 @@ case $family in
       sig_probe=$(rpm -qp --qf '%{DSAHEADER:pgpsig} %{RSAHEADER:pgpsig}' \
         "$dist/$pkg" 2>/dev/null || true)
       if [[ $sig_probe != *'Key ID'* ]]; then
-        printf 'site-build: rpm is not signed but SST_SIGNING_KEY is set\n' >&2
+        printf 'site-build: rpm is not signed but SST_SIGNING_KEY is set (probe: %q)\n' "$sig_probe" >&2
         exit 2
       fi
       sgn_vhome=$(mktemp -d)

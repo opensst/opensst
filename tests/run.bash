@@ -1910,6 +1910,9 @@ test_site_build_rpm() {
     mkdir -p "$rpm_site_signed"
     SST_SIGNING_KEY="$keyf" run_capture "$sb" rpm "$version" \
       "$TMP/rpm-signed-dist" "$rpm_site_signed"
+    if [[ $STATUS -ne 0 ]]; then
+      printf '# signed rpm site-build stderr: %s\n' "$ERROR" >&2
+    fi
     assert_eq "$STATUS" 0 "site-build rpm succeeds with a signed rpm"
     assert_file "$rpm_site_signed/rpm/repodata/repomd.xml" \
       "signed rpm still builds repodata"
