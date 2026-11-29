@@ -22,32 +22,31 @@ signed with the project release key (public key at
 <a href="opensst.asc"><code>opensst.asc</code></a>).</p>
 
 <h2>apt (Debian, Ubuntu)</h2>
-<p>Install the key, then add to
-<code>/etc/apt/sources.list.d/opensst.list</code> and run
-<code>apt update &amp;&amp; apt install opensst</code>:</p>
+<p>Install the key, add the repository, and install. Paste the whole
+block:</p>
 <pre>curl -fsSL https://opensst.github.io/opensst/opensst.asc | sudo tee /etc/apt/keyrings/opensst.asc &gt;/dev/null
-deb [signed-by=/etc/apt/keyrings/opensst.asc] https://opensst.github.io/opensst/deb ./</pre>
+echo "deb [signed-by=/etc/apt/keyrings/opensst.asc] https://opensst.github.io/opensst/deb ./" | sudo tee /etc/apt/sources.list.d/opensst.list
+sudo apt update &amp;&amp; sudo apt install opensst</pre>
 
 <h2>dnf (Fedora, RHEL)</h2>
-<p>Add to <code>/etc/yum.repos.d/opensst.repo</code>; dnf imports the
-key automatically from <code>gpgkey</code>, then
-<code>dnf install opensst</code>:</p>
-<pre>[opensst]
+<p>Create the repository file and install — dnf imports the key
+automatically from <code>gpgkey</code>. Paste the whole block:</p>
+<pre>sudo tee /etc/yum.repos.d/opensst.repo &lt;&lt;'EOF'
+[opensst]
 baseurl=https://opensst.github.io/opensst/rpm
 gpgcheck=1
-gpgkey=https://opensst.github.io/opensst/opensst.asc</pre>
+gpgkey=https://opensst.github.io/opensst/opensst.asc
+EOF
+sudo dnf install opensst</pre>
 
 <h2>pacman (Arch Linux)</h2>
-<p>Import and locally sign the key, then append to
-<code>/etc/pacman.conf</code> and run
-<code>pacman -Syu opensst</code>:</p>
+<p>Import and locally sign the key, add the repository, and install.
+Paste the whole block:</p>
 <pre>sudo pacman-key --init
 curl -fsSL https://opensst.github.io/opensst/opensst.asc | sudo pacman-key --add -
-sudo pacman-key --lsign-key &lt;fingerprint&gt;
-
-[opensst]
-Server = https://opensst.github.io/opensst/arch
-SigLevel = Required</pre>
+sudo pacman-key --lsign-key EDE873CBCA824BF5EBB947F56B65567AE1D2B46E
+printf '\n[opensst]\nServer = https://opensst.github.io/opensst/arch\nSigLevel = Required\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu opensst</pre>
 
 <p>The key's full fingerprint is printed in the project's
 <code>AGENTS.md</code> and on the release page.</p>

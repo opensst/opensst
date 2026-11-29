@@ -2047,8 +2047,22 @@ test_site_index() {
       "site index documents the dnf gpgkey"
     assert_file_contains "$site/index.html" "SigLevel = Required" \
       "site index documents pacman SigLevel"
-    assert_file_contains "$site/index.html" "pacman-key --lsign-key" \
-      "site index documents pacman key lsign"
+    assert_file_contains "$site/index.html" \
+      "pacman-key --lsign-key EDE873CBCA824BF5EBB947F56B65567AE1D2B46E" \
+      "site index documents the concrete lsign fingerprint"
+    assert_not_contains "$(cat "$site/index.html")" "lsign-key <fingerprint>" \
+      "site index drops the copy-paste-breaking lsign placeholder"
+    # Copy-paste contract: every family block is a pasteable command
+    # sequence, not prose with file contents the user must create.
+    assert_file_contains "$site/index.html" \
+      "| sudo tee /etc/apt/sources.list.d/opensst.list" \
+      "site index apt setup is copy-paste ready"
+    assert_file_contains "$site/index.html" \
+      "sudo tee /etc/yum.repos.d/opensst.repo" \
+      "site index dnf setup is copy-paste ready"
+    assert_file_contains "$site/index.html" \
+      "tee -a /etc/pacman.conf" \
+      "site index pacman setup is copy-paste ready"
     assert_not_contains "$(cat "$site/index.html")" "SigLevel = Never" \
       "site index drops the pacman SigLevel Never opt-out"
     assert_not_contains "$(cat "$site/index.html")" "trusted=yes" \
@@ -2332,7 +2346,8 @@ test_documentation() {
     'gpgkey=https://opensst.github.io/opensst/opensst.asc' \
     'gpgcheck=1' \
     'SigLevel = Required' \
-    'pacman-key --lsign-key' \
+    'pacman-key --lsign-key EDE873CBCA824BF5EBB947F56B65567AE1D2B46E' \
+    'sudo tee /etc/yum.repos.d/opensst.repo' \
     'release key' \
     'Actions secret' \
     'fingerprint' \
@@ -2341,9 +2356,10 @@ test_documentation() {
     assert_file_contains "$readme" "$needle" "README documents '$needle'"
   done
 
-  for needle in 'not signed' 'trusted=yes' 'gpgcheck=0' 'SigLevel = Never'; do
+  for needle in 'not signed' 'trusted=yes' 'gpgcheck=0' 'SigLevel = Never' \
+    'lsign-key <fingerprint>'; do
     assert_not_contains "$(cat "$readme")" "$needle" \
-      "README drops the unsigned opt-out '$needle'"
+      "README drops the '$needle' opt-out or placeholder"
   done
 
   for needle in 'Release' 'Version History' 'explicit' 'workflow_dispatch' \

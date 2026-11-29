@@ -70,27 +70,26 @@ echo "deb [signed-by=/etc/apt/keyrings/opensst.asc] https://opensst.github.io/op
 sudo apt update && sudo apt install opensst
 ```
 
-**dnf** (Fedora, RHEL) — create `/etc/yum.repos.d/opensst.repo`; dnf
-imports the key automatically from `gpgkey`, then install:
+**dnf** (Fedora, RHEL) — create the repository file and install; dnf
+imports the key automatically from `gpgkey`. Paste the whole block:
 
-```ini
+```sh
+sudo tee /etc/yum.repos.d/opensst.repo <<'EOF'
 [opensst]
 baseurl=https://opensst.github.io/opensst/rpm
 gpgcheck=1
 gpgkey=https://opensst.github.io/opensst/opensst.asc
-```
-
-```sh
+EOF
 sudo dnf install opensst
 ```
 
 **pacman** (Arch) — import and locally sign the key, append the
-repository to `/etc/pacman.conf`, then install:
+repository to `/etc/pacman.conf`, then install. Paste the whole block:
 
 ```sh
 sudo pacman-key --init
 curl -fsSL https://opensst.github.io/opensst/opensst.asc | sudo pacman-key --add -
-sudo pacman-key --lsign-key <fingerprint>
+sudo pacman-key --lsign-key EDE873CBCA824BF5EBB947F56B65567AE1D2B46E
 printf '\n[opensst]\nServer = https://opensst.github.io/opensst/arch\nSigLevel = Required\n' | sudo tee -a /etc/pacman.conf
 sudo pacman -Syu opensst
 ```
