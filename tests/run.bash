@@ -1456,6 +1456,34 @@ test_release_workflow() {
   assert_file_contains "$release" "cp install.sh dist/install.sh" \
     "release stages install.sh"
   assert_file_contains "$release" "dist/install.sh" "release publishes install.sh"
+
+  # Signed release: every package job guards the secret key against the
+  # committed public half, the rpm is signed before upload, and
+  # publish-site consumes the published release assets (byte-identical
+  # site) with signing on.
+  local site_slice guard_count sign_count
+  site_slice=$(sed -n '/^  publish-site:/,$p' "$release")
+  assert_file_contains "$release" \
+    'RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}' \
+    "release workflow wires the signing key secret"
+  guard_count=$(grep -c 'Guard: release key matches packaging/opensst.asc' "$release")
+  assert_eq "$guard_count" 3 "every package job guards the release key"
+  assert_file_contains "$release" "--addsign" \
+    "release signs the rpm before upload"
+  assert_file_contains "$release" "gh release download" \
+    "publish-site consumes the published release assets"
+  assert_not_contains "$site_slice" "download-artifact" \
+    "publish-site no longer downloads build artifacts"
+  sign_count=$(printf '%s' "$site_slice" | grep -c 'SST_SIGNING_KEY=' || true)
+  assert_eq "$sign_count" 3 "publish-site signs every family build"
+  assert_contains "$site_slice" "sha256sum -c" \
+    "publish-site verifies the downloaded assets against SHA256SUMS"
+  assert_file_contains "$release" "rpm-sign" \
+    "release installs rpm-sign for embedded signatures"
+  assert_file_contains "$release" "base-devel git gnupg" \
+    "release arch job installs gnupg for the key guard"
+  assert_not_contains "$(cat "$release")" 'echo "$RELEASE_SIGNING_KEY"' \
+    "release never echoes the signing key secret"
 }
 
 test_ci_workflow() {
@@ -2050,7 +2078,7 @@ test_site_build_invocations() {
     "release deb site build passes the family first"
   assert_file_contains "$rel" "packaging/site-build.sh rpm \"\$VERSION\" dist site" \
     "release rpm site build passes the family first"
-  assert_file_contains "$rel" "packaging/site-build.sh arch \"\$VERSION\" dist site" \
+  assert_file_contains "$rel" "packaging/site-build.sh arch '\$VERSION' dist site" \
     "release arch site build passes the family first"
   assert_file_contains "$rel" "publish-site" \
     "release publishes the gh-pages site"

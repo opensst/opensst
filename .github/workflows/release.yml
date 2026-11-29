@@ -78,6 +78,29 @@ jobs:
       VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - name: "Guard: release key matches packaging/opensst.asc"
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -eu
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "RELEASE_SIGNING_KEY secret is empty; set it before releasing" >&2
+            exit 1
+          fi
+          gh1=$(mktemp -d); gh2=$(mktemp -d)
+          chmod 700 "$gh1" "$gh2"
+          printf '%s' "$RELEASE_SIGNING_KEY" >"$gh1/key.asc"
+          gpg --batch --homedir "$gh1" --import "$gh1/key.asc" >/dev/null 2>&1
+          gpg --batch --homedir "$gh2" --import packaging/opensst.asc >/dev/null 2>&1
+          fpr1=$(gpg --batch --homedir "$gh1" --list-keys --with-colons 2>/dev/null \
+            | awk -F: '$1 == "fpr" {print $10; exit}')
+          fpr2=$(gpg --batch --homedir "$gh2" --list-keys --with-colons 2>/dev/null \
+            | awk -F: '$1 == "fpr" {print $10; exit}')
+          rm -rf "$gh1" "$gh2"
+          if [ -z "$fpr1" ] || [ "$fpr1" != "$fpr2" ]; then
+            echo "RELEASE_SIGNING_KEY does not match packaging/opensst.asc ($fpr1 vs $fpr2)" >&2
+            exit 1
+          fi
       - name: Build DEB
         run: packaging/build-deb.sh "$VERSION" dist
       - name: Install and smoke test DEB
@@ -103,9 +126,50 @@ jobs:
       - name: Install RPM tooling
         run: |
           sudo apt-get update
-          sudo apt-get install -y rpm
+          sudo apt-get install -y rpm rpm-sign
+      - name: "Guard: release key matches packaging/opensst.asc"
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -eu
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "RELEASE_SIGNING_KEY secret is empty; set it before releasing" >&2
+            exit 1
+          fi
+          gh1=$(mktemp -d); gh2=$(mktemp -d)
+          chmod 700 "$gh1" "$gh2"
+          printf '%s' "$RELEASE_SIGNING_KEY" >"$gh1/key.asc"
+          gpg --batch --homedir "$gh1" --import "$gh1/key.asc" >/dev/null 2>&1
+          gpg --batch --homedir "$gh2" --import packaging/opensst.asc >/dev/null 2>&1
+          fpr1=$(gpg --batch --homedir "$gh1" --list-keys --with-colons 2>/dev/null \
+            | awk -F: '$1 == "fpr" {print $10; exit}')
+          fpr2=$(gpg --batch --homedir "$gh2" --list-keys --with-colons 2>/dev/null \
+            | awk -F: '$1 == "fpr" {print $10; exit}')
+          rm -rf "$gh1" "$gh2"
+          if [ -z "$fpr1" ] || [ "$fpr1" != "$fpr2" ]; then
+            echo "RELEASE_SIGNING_KEY does not match packaging/opensst.asc ($fpr1 vs $fpr2)" >&2
+            exit 1
+          fi
       - name: Build RPM
         run: packaging/build-rpm.sh "$VERSION" dist
+      - name: Sign the RPM with the release key
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -eu
+          key="$RUNNER_TEMP/opensst-release-key.asc"
+          gh=$(mktemp -d)
+          chmod 700 "$gh"
+          printf '%s' "$RELEASE_SIGNING_KEY" >"$key"
+          gpg --batch --homedir "$gh" --import "$key" >/dev/null 2>&1
+          fpr=$(gpg --batch --homedir "$gh" --list-keys --with-colons 2>/dev/null \
+            | awk -F: '$1 == "fpr" {print $10; exit}')
+          rpmsign --define "_gpg_name $fpr" --define "_gpg_path $gh" \
+            --define '_gpg_digest_algo sha256' \
+            --define "__gpg_sign_cmd_extra_args --batch --pinentry-mode loopback --passphrase ''" \
+            --addsign dist/opensst-*.rpm
+          rpm --checksig dist/opensst-*.rpm
+          rm -rf "$gh" "$key"
       - name: Install and smoke test RPM in Fedora
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" fedora:latest \
@@ -131,7 +195,30 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Sy --noconfirm archlinux-keyring
-          pacman -Syu --noconfirm base-devel git
+          pacman -Syu --noconfirm base-devel git gnupg
+      - name: "Guard: release key matches packaging/opensst.asc"
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -eu
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "RELEASE_SIGNING_KEY secret is empty; set it before releasing" >&2
+            exit 1
+          fi
+          gh1=$(mktemp -d); gh2=$(mktemp -d)
+          chmod 700 "$gh1" "$gh2"
+          printf '%s' "$RELEASE_SIGNING_KEY" >"$gh1/key.asc"
+          gpg --batch --homedir "$gh1" --import "$gh1/key.asc" >/dev/null 2>&1
+          gpg --batch --homedir "$gh2" --import packaging/opensst.asc >/dev/null 2>&1
+          fpr1=$(gpg --batch --homedir "$gh1" --list-keys --with-colons 2>/dev/null \
+            | awk -F: '$1 == "fpr" {print $10; exit}')
+          fpr2=$(gpg --batch --homedir "$gh2" --list-keys --with-colons 2>/dev/null \
+            | awk -F: '$1 == "fpr" {print $10; exit}')
+          rm -rf "$gh1" "$gh2"
+          if [ -z "$fpr1" ] || [ "$fpr1" != "$fpr2" ]; then
+            echo "RELEASE_SIGNING_KEY does not match packaging/opensst.asc ($fpr1 vs $fpr2)" >&2
+            exit 1
+          fi
       - name: Build Arch package as a non-root user
         run: |
           useradd -m builder
@@ -228,23 +315,35 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: opensst-*
-          merge-multiple: true
-          path: dist
+      - name: Download the published release assets
+        run: |
+          mkdir -p dist
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir dist
+          # The site serves these exact bytes; verify them against the
+          # published checksums before building anything from them.
+          cd dist && sha256sum -c SHA256SUMS
       - name: Install index tooling
         run: |
           sudo apt-get update
-          sudo apt-get install -y dpkg-dev apt-utils createrepo-c
+          sudo apt-get install -y dpkg-dev apt-utils createrepo-c rpm
+      - name: Unpack the release signing key
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          printf '%s' "$RELEASE_SIGNING_KEY" >"$PWD/.release-signing-key.asc"
+          chmod 600 "$PWD/.release-signing-key.asc"
       - name: Build the deb and rpm site sections
         run: |
-          packaging/site-build.sh deb "$VERSION" dist site
-          packaging/site-build.sh rpm "$VERSION" dist site
+          SST_SIGNING_KEY="$PWD/.release-signing-key.asc" \
+            packaging/site-build.sh deb "$VERSION" dist site
+          SST_SIGNING_KEY="$PWD/.release-signing-key.asc" \
+            packaging/site-build.sh rpm "$VERSION" dist site
       - name: Build the arch site section
         run: |
-          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
-            archlinux:latest packaging/site-build.sh arch "$VERSION" dist site
+          docker run --rm -v "$PWD:/work" -w /work archlinux:latest \
+            bash -c "pacman -Sy --noconfirm gnupg >/dev/null 2>&1 && SST_SIGNING_KEY=/work/.release-signing-key.asc packaging/site-build.sh arch '$VERSION' dist site"
+          sudo chown -R "$(id -u):$(id -g)" site
+          rm -f "$PWD/.release-signing-key.asc"
       - name: Publish the orphan gh-pages commit
         run: |
           cd site
