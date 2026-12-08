@@ -64,6 +64,12 @@ host. The fake SSH fixture is the only SSH executable tests may reach.
   `xterm-256color`, `xterm`, `screen`, `vt100`, announcing the change on
   stderr. Never change TERM without a successful probe: no `infocmp` or no
   usable candidate preserves the original behavior. `list`/`kill` never probe.
+- `open` must chain `set-option detach-on-destroy on` onto the project's
+  `new-session` command. Without it, tmux's default `detach-on-destroy off`
+  keeps the SSH client attached to an unrelated surviving session after the
+  project session exits. The option is session-scoped only; never set it
+  globally and never change the host's other sessions. tmux older than 3.2
+  degrades gracefully to the default behavior.
 - Keep the remote command on one line; connection logs and tests assume one
   line per SSH invocation.
 - Keep tests independent of real hosts and of Omarchy shell functions.

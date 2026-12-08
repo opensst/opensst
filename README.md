@@ -212,7 +212,9 @@ network connection.
 ### What each command does
 
 - `open` runs `tmux new-session -A -D -s <project>` over an SSH PTY. It creates
-  the session if needed or attaches to the existing one.
+  the session if needed or attaches to the existing one, and sets the
+  session-scoped `detach-on-destroy on` so exiting the session ends the SSH
+  connection instead of switching to another session on the host.
 - `list` runs `tmux list-sessions` once and returns its output.
 - `kill` runs `tmux kill-session -t =<project>`. The `=` prefix requires an
   exact session-name match; there is no wildcard or bulk deletion.
@@ -237,6 +239,20 @@ failure does not prove the remote operation did not run.
 attached to the same session. Opening the same project from another terminal
 will therefore displace the earlier client. Use different project names for
 concurrent attachments.
+
+### Exiting the session ends the connection
+
+tmux defaults to `detach-on-destroy off`: when the attached session is
+destroyed, the client switches to another remaining session instead of
+exiting. `open` therefore sets `detach-on-destroy on` on the project session
+itself. Exiting the session (for example with `exit` or Ctrl+D in the last
+window) detaches the client and ends the SSH connection, even when other
+sessions exist on the host.
+
+The option is session-scoped: a global `detach-on-destroy off` in the host's
+`~/.tmux.conf` is left in place for every other session. tmux versions older
+than 3.2 do not know the option and keep their default behavior; the attach
+itself is unaffected.
 
 ### Remote terminal compatibility
 

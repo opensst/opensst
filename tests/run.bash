@@ -1090,6 +1090,8 @@ test_open_operation() {
   assert_eq "$STATUS" 0 "open succeeds"
   assert_file_contains "$CLOG" "-t -p 2222 devbox" "open uses ssh -t before host"
   assert_file_contains "$CLOG" "new-session -A -D -s Work" "open creates or attaches the named session"
+  assert_file_contains "$CLOG" "new-session -A -D -s Work \\; set-option detach-on-destroy on" \
+    "open detaches the client when the project session is destroyed"
   assert_eq "$(connection_count)" 1 "open makes exactly one connection"
   assert_contains "$OUTPUT" "?1049l" "open disarms terminal modes on exit"
 
@@ -1216,8 +1218,8 @@ test_open_term_fallback() {
   assert_eq "$STATUS" 0 "open succeeds when the remote supports TERM"
   assert_file_contains "$log" "TERM=xterm-ghostty" \
     "a supported TERM is preserved"
-  assert_file_contains "$log" "args=new-session -A -D -s Work" \
-    "open still creates or attaches the named session"
+  assert_file_contains "$log" "args=new-session -A -D -s Work ; set-option detach-on-destroy on" \
+    "open still creates or attaches the named session and sets detach-on-destroy"
   assert_not_contains "$ERROR" "unsupported" \
     "a supported TERM produces no fallback notice"
 
@@ -2327,6 +2329,7 @@ test_documentation() {
     '2 seconds' \
     'Serverless SST' \
     'new-session -A -D' \
+    'detach-on-destroy' \
     '-t/-T are rejected' \
     'sst update' \
     'sst update --check' \
