@@ -31,9 +31,9 @@ Makefile                 Test, check, install, uninstall, package targets
 make check                              # syntax checks + tests
 make install PREFIX=/usr/local          # source install
 make uninstall PREFIX=/usr/local        # source uninstall
-make package-deb VERSION=0.3.2          # build dist/opensst_0.3.2_all.deb
-make package-rpm VERSION=0.3.2          # build dist/opensst-0.3.2-1.noarch.rpm
-make package-arch VERSION=0.3.2         # build dist/opensst-0.3.2-1-any.pkg.tar.zst
+make package-deb VERSION=0.3.4          # build dist/opensst_0.3.4_all.deb
+make package-rpm VERSION=0.3.4          # build dist/opensst-0.3.4-1.noarch.rpm
+make package-arch VERSION=0.3.4         # build dist/opensst-0.3.4-1-any.pkg.tar.zst
 bash tests/run.bash                     # tests only
 ```
 
@@ -248,6 +248,8 @@ secret, and release a new version. The full fingerprint:
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 0.3.4 | 2026-12-08 | Reverted 0.3.3: `open` no longer sets `detach-on-destroy on` on the project session. Exiting a project session returns to the 0.3.2 behavior, so the SSH connection follows whatever tmux does next instead of always detaching when the session is destroyed. |
+| 0.3.3 | 2026-12-08 | `open` sets the session-scoped `detach-on-destroy on` on the project session: exiting the session (for example with `exit` or Ctrl+D in the last window) now detaches the client and ends the SSH connection instead of switching to another surviving session on the host. The host's global tmux configuration and other sessions are untouched; tmux older than 3.2 keeps its previous behavior. Reverted in 0.3.4. |
 | 0.3.2 | 2026-11-29 | Copy-pasteable install instructions everywhere: the concrete release-key fingerprint in the pacman `lsign-key` command (the `<fingerprint>` placeholder broke pasted shells), and tee/heredoc-based repository configuration for apt, dnf, and pacman on both the README and the repository site. |
 | 0.3.1 | 2026-11-29 | Fixed `sst update` failing to read the pacman asset version in non-English locales (pacman localizes `pacman -Qip` field labels; the call now pins `LC_ALL=C`), and the README now recommends the signed package repositories as the primary installation method with `install.sh` as the fallback. |
 | 0.3.0 | 2026-11-28 | Added the gh-pages package-repository site (latest-only, single orphan commit per release) serving apt/dnf/pacman upgrade repositories, with per-family consumption smoke tests in CI and `packaging/site-build.sh`, and signed repositories with a project release key (apt `InRelease`, dnf embedded rpm signature and `gpgkey`, pacman `SigLevel = Required`). |
