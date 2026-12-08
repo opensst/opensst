@@ -1,0 +1,30 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Date: Tue, 08 Dec 2026 05:28:56 +0000
+Label: opensst
+Origin: opensst
+Suite: stable
+MD5Sum:
+ 5226c60cee0efc517f098d487353e74f              659 Packages
+ 0a32d0cfe30d24ddb5831f589d54c48e              462 Packages.gz
+ 89ebcb468bb74460d01cfe76f70eb066               83 Release
+SHA1:
+ 31cb9ca6a6d05353bb24885e2e8a25cf36e725ed              659 Packages
+ ba40652aa55c02778a387a8536e319c67115b290              462 Packages.gz
+ d4d3f9c272456fe12db412f765122ec87c59cf7d               83 Release
+SHA256:
+ 666e7fa6bded97e45a7ed5fd22914b5a80047e19dcc65586653b8a9ec10638a0              659 Packages
+ 5fe4b0453835643fbae5dad7309f4647791bef1cf71e3bb3aeec3b45a4c3586a              462 Packages.gz
+ a3b9c3968d72e79a19290df6ea7912feb247a131127ba7b1231d7e21844df34f               83 Release
+SHA512:
+ 21a59a2c0739ce9629d9e986cb38393bf099678d7c39b44b8c840b159b5d10267a2150adcdbdaac124e505218572b6a2470d29e6a515101d17ba2bb38339ece3              659 Packages
+ f7aca7ee6de792673066d70a0bd41b7e5a57ab70e987efb51fc6a0e593ee54ef0ba064627a32b14ce4db0c8bfa7f7cdd03a229e3d4e79751c124fa1dcf43036a              462 Packages.gz
+ 169b9bdedb2a6ab0f54b951ad1c6154784d4421b09f76f69cd8cfd0981b5d64af32ae646fa55371e9c0ade279b59338455d0f4d7bdd47fc848930576d7a5eba9               83 Release
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQTt6HPLyoJL9eu5R/VrZVZ64dK0bgUCaxeVmAAKCRBrZVZ64dK0
+blTrAP978UymnDGRy4CcUKhE9Xccgbwf8Dmkg4Uq2EpQfHFGAgEAwE9ZG9KiBZeo
+XcT+iCZRJZjaPVNCRFwGd2EOWn0B8g0=
+=jAOQ
+-----END PGP SIGNATURE-----

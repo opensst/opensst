@@ -1,0 +1,18 @@
+Package: opensst
+Version: 0.3.4
+Architecture: all
+Maintainer: duanhongyi <duanhongyi@doopai.com>
+Depends: bash, openssh-client, curl
+Filename: ./opensst_0.3.4_all.deb
+Size: 13494
+MD5sum: d7532545b26ee7039c13357fd168409f
+SHA1: edd83831bb56db2abfc347d1e99ff24523ecd64f
+SHA256: e42e7902636140c7a2c6e56fd594cabf7364f4fc867a055f901893a2764767a3
+Section: utils
+Priority: optional
+Homepage: https://github.com/opensst/opensst
+Description: Reconnectable SSH sessions backed by remote tmux
+ OpenSST provides the sst command to open, list, and kill named remote
+ tmux sessions over SSH. The open command reconnects to a long-lived
+ session after a dropped connection.
+
