@@ -143,7 +143,7 @@ overwritten directly.
 To install a specific stable version:
 
 ```sh
-curl -fsSL https://github.com/opensst/opensst/releases/latest/download/install.sh | bash -s -- --version 0.3.3
+curl -fsSL https://github.com/opensst/opensst/releases/latest/download/install.sh | bash -s -- --version 0.3.2
 ```
 
 `install.sh` never modifies your package-manager configuration: to move to
@@ -212,9 +212,7 @@ network connection.
 ### What each command does
 
 - `open` runs `tmux new-session -A -D -s <project>` over an SSH PTY. It creates
-  the session if needed or attaches to the existing one, and sets the
-  session-scoped `detach-on-destroy on` so exiting the session ends the SSH
-  connection instead of switching to another session on the host.
+  the session if needed or attaches to the existing one.
 - `list` runs `tmux list-sessions` once and returns its output.
 - `kill` runs `tmux kill-session -t =<project>`. The `=` prefix requires an
   exact session-name match; there is no wildcard or bulk deletion.
@@ -239,20 +237,6 @@ failure does not prove the remote operation did not run.
 attached to the same session. Opening the same project from another terminal
 will therefore displace the earlier client. Use different project names for
 concurrent attachments.
-
-### Exiting the session ends the connection
-
-tmux defaults to `detach-on-destroy off`: when the attached session is
-destroyed, the client switches to another remaining session instead of
-exiting. `open` therefore sets `detach-on-destroy on` on the project session
-itself. Exiting the session (for example with `exit` or Ctrl+D in the last
-window) detaches the client and ends the SSH connection, even when other
-sessions exist on the host.
-
-The option is session-scoped: a global `detach-on-destroy off` in the host's
-`~/.tmux.conf` is left in place for every other session. tmux versions older
-than 3.2 do not know the option and keep their default behavior; the attach
-itself is unaffected.
 
 ### Remote terminal compatibility
 
@@ -371,9 +355,9 @@ named `opensst` even though the installed command is `sst`.
 
 ```sh
 make check                 # Bash syntax checks plus the full test suite
-make package-deb VERSION=0.3.3
-make package-rpm VERSION=0.3.3
-make package-arch VERSION=0.3.3
+make package-deb VERSION=0.3.2
+make package-rpm VERSION=0.3.2
+make package-arch VERSION=0.3.2
 ```
 
 Tests run the real executable with a fake `ssh` on `PATH`; they never contact

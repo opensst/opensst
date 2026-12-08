@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -u
 
-SST_VERSION='0.3.3'
+SST_VERSION='0.3.2'
 _SST_RELEASE_BASE='https://github.com/opensst/opensst/releases/latest/download'
 _SST_UPDATE_TMP=''
 
@@ -805,13 +805,7 @@ _sst_remote_command() {
       action+=' if infocmp "$_sst_term" >/dev/null 2>&1; then'
       action+=' printf "%s\n" "sst: remote terminal $TERM is unsupported; using $_sst_term" >&2;'
       action+=' TERM=$_sst_term; export TERM; break; fi; done; unset _sst_term; fi;'
-      # detach-on-destroy is off by default (and often pinned off in user
-      # configs): without this, an exit inside the project session leaves the
-      # SSH client attached to whatever other session exists on the host. The
-      # option is scoped to the project session only, so the user's global
-      # preference for other sessions is untouched. tmux predating 3.2 treats
-      # the unknown option as a harmless post-attach error.
-      action+=" exec tmux new-session -A -D -s $project \\; set-option detach-on-destroy on"
+      action+=" exec tmux new-session -A -D -s $project"
       ;;
     *) return 1 ;;
   esac
